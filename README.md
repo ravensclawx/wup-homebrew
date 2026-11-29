@@ -56,6 +56,9 @@ Apps come to the GamePad through the App Store, from any repositories you add, o
 - [RetroArch](https://github.com/ravensclawx/wup-retroarch): RetroArch 1.19.1 with its menu, and its cores loaded as
   it runs: Gambatte (Game Boy, Game Boy Color) and QuickNES (NES).
 - [Doom](https://github.com/ravensclawx/wup-doom): the shareware episode, with the original OPL music.
+- [melonDS](https://github.com/ravensclawx/wup-melonds), [Azahar](https://github.com/ravensclawx/wup-azahar) and
+  [Cemu](https://github.com/ravensclawx/wup-cemu): the GamePad as the DS's or the 3DS's touch screen, or as the Wii U's
+  own GamePad, with the emulator running on your computer (wup-melonds, wup-azahar or wup-cemu, from each one's releases).
 
 [WUP Boy](https://github.com/ravensclawx/wup-boy) (Game Boy games) is archived: RetroArch plays them now.
 

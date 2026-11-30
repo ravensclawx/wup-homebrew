@@ -43,7 +43,7 @@ Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 
 | Folder | What |
 |---|---|
-| [`kernel`](kernel) | the wup-homebrew kernel: scheduler, the pad's drivers, the services apps use |
+| [`kernel`](kernel) | the wup-homebrew kernel: scheduler, the pad's drivers (NFC among them), the services apps use |
 | [`libwup`](libwup) | the SDK: the runtime every app is built on (C library, LVGL, threads, sockets, the pad's hardware), the `.wup` app format, and the tools to build, send and debug apps |
 | [`wup-menu`](wup-menu) | the early hook, the Homebrew Menu (with its App Store and Software Update), and the install tools (UART, Wi-Fi) |
 | [`wup-menu-installer`](wup-menu-installer) | the Homebrew Menu Installer: a Wii U app that installs through the GamePad's own firmware update |
@@ -59,6 +59,9 @@ Apps come to the GamePad through the App Store, from any repositories you add, o
 - [melonDS](https://github.com/ravensclawx/wup-melonds), [Azahar](https://github.com/ravensclawx/wup-azahar) and
   [Cemu](https://github.com/ravensclawx/wup-cemu): the GamePad as the DS's or the 3DS's touch screen, or as the Wii U's
   own GamePad, with the emulator running on your computer (wup-melonds, wup-azahar or wup-cemu, from each one's releases).
+  Azahar and Cemu take amiibo from the GamePad's own NFC touchpoint.
+- [Amiibo Manager](https://github.com/ravensclawx/wup-amiibo-manager): back up amiibo, and write them to blank NTAG215
+  tags, with the GamePad's NFC touchpoint.
 
 [WUP Boy](https://github.com/ravensclawx/wup-boy) (Game Boy games) is archived: RetroArch plays them now.
 

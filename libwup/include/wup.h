@@ -135,6 +135,35 @@ void wup_camera_encode_restart(void);
 unsigned wup_camera_encode_starts(void);
 void wup_camera_encode_close(void);
 
+/* NFC: the reader under the screen's lower left (needs kernel 6: the Homebrew Menu 2.x's). NFC-A tags: NTAG21x (amiibo),
+   MIFARE Ultralight, ISO 14443-4 cards. Open it, then poll until a tag is there; talk to it with wup_nfc_transceive
+   (its own commands: the CRC is added and checked for you); wup_nfc_release when done with it. Off again when the app
+   ends. A tag taken away shows as -2/-3 from wup_nfc_transceive: release, then poll again. */
+typedef struct {
+    uint8_t protocol;                                /* WUP_NFC_T2T, WUP_NFC_ISODEP, ... (NCI's numbers) */
+    uint8_t tech;                                    /* 0 NFC-A */
+    uint8_t uid_len;                                 /* 4, 7 (NTAG, amiibo) or 10 */
+    uint8_t sak;
+    uint8_t atqa[2];
+    uint8_t uid[10];
+} wup_nfc_tag_t;
+#define WUP_NFC_T1T    1
+#define WUP_NFC_T2T    2                             /* NTAG21x, amiibo, MIFARE Ultralight */
+#define WUP_NFC_T3T    3
+#define WUP_NFC_ISODEP 4
+int wup_nfc_open(void);                              /* the reader on (up to ~2 s): 0, or < 0 (-1: the kernel has no NFC) */
+int wup_nfc_poll(wup_nfc_tag_t *tag);                /* 1 a tag is there (*tag), 0 none yet, < 0 not open. Call it often */
+int wup_nfc_transceive(const void *cmd, int n, void *reply, int max, int ms);   /* the reply's length, or < 0: -2 the tag
+                                                        is gone, -3 no answer within ms, -4 an RF error */
+void wup_nfc_release(void);                          /* done with this tag (the next poll finds it, or another, again) */
+void wup_nfc_close(void);
+/* Type 2 tags (NTAG21x, amiibo): pages of 4 bytes */
+int wup_nfc_t2_version(uint8_t out[8]);              /* GET_VERSION: 0, or < 0 (MIFARE Ultralight has none) */
+int wup_nfc_t2_pages(void);                          /* the tag's pages from GET_VERSION: NTAG213 45, NTAG215 (amiibo)
+                                                        135, NTAG216 231; < 0 unknown */
+int wup_nfc_t2_read(int page, int count, void *out); /* count pages from page into out (count * 4 bytes): 0, or < 0 */
+int wup_nfc_t2_write(int page, const void *data4);   /* one page: 0, or < 0 (-5: the tag said no) */
+
 /* time */
 /* the date and time: known once the menu has had them from the network (each time it joins Wi-Fi); then time(),
    gettimeofday() and localtime() give them, in the time zone set in the menu. The pad keeps no time when it is off. */

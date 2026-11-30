@@ -5,6 +5,7 @@
 #include "wup_kit.h"
 #include "handoff.h"
 #include "wup_tone.h"
+#include "wupfmt.h"                                  /* (WUP_ICON_RADIUS) */
 
 #define HUD 20                                       /* the size of everything in the bars, as in the menu */
 static kit_screen stack[8];
@@ -117,6 +118,7 @@ lv_obj_t *kit_row(lv_obj_t *list, const void *icon, const char *text, const char
     else if (icon) {                                                     /* an app's icon (a file): as big as the menu's */
         lv_obj_t *im = lv_obj_get_child(b, 0);
         lv_obj_set_size(im, 64, 64); lv_image_set_inner_align(im, LV_IMAGE_ALIGN_STRETCH);
+        wup_round_icon(im);                                              /* (rounded, as the menu's) */
     }
     if (value) { lv_obj_t *v = lv_label_create(b); lv_label_set_text(v, value); lv_obj_set_style_text_opa(v, LV_OPA_60, 0); lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0); }
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg); else { lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE); lv_group_remove_obj(b); }
@@ -167,6 +169,101 @@ lv_obj_t *kit_bar(lv_obj_t *l) {
     lv_obj_t *b = lv_bar_create(l); lv_obj_set_size(b, 360, 8); lv_obj_set_style_margin_top(b, 14, 0);
     lv_bar_set_value(b, 0, LV_ANIM_OFF);
     return b;
+}
+
+
+/* ---- a keyboard (kit_ask_text): the Homebrew Menu's (menu/ui.c), on the kit's screens */
+static char kb_title[64], kb_hint[48], kb_start[160], kb_text[160];
+static int kb_max;
+static void (*kb_done)(const char *text);
+static lv_obj_t *kb_obj, *kb_ta;
+static void kb_screen(lv_obj_t *scr);
+static void kb_finish(void) { kit_pop(); if (kb_done) kb_done(kb_text); }
+static void kb_event(lv_event_t *e) {
+    if (lv_event_get_code(e) == LV_EVENT_READY) {
+        const char *t = lv_textarea_get_text(kb_ta);
+        if (!t[0]) return;
+        snprintf(kb_text, sizeof kb_text, "%s", t);
+        kit_defer(kb_finish);
+    } else if (!lv_event_get_param(e)) kit_defer(kit_pop);           /* (the keyboard's own "put away" key) */
+}
+static const char *kb_button(const char *key) {                      /* the GamePad's button for a key, drawn in its corner */
+    static const struct { const char *key, *button; } of[] = { { LV_SYMBOL_BACKSPACE, "B" }, { " ", "Y" }, { "ABC", "X" }, { "abc", "X" }, { "1#", "-" },
+                                                               { LV_SYMBOL_OK, "+" }, { LV_SYMBOL_LEFT, "L" }, { LV_SYMBOL_RIGHT, "R" } };
+    for (unsigned i = 0; key && i < sizeof of / sizeof of[0]; i++) if (!strcmp(key, of[i].key)) return of[i].button;
+    return NULL;
+}
+static void kb_draw(lv_event_t *e) {
+    lv_draw_task_t *t = lv_event_get_draw_task(e);
+    lv_draw_dsc_base_t *base = lv_draw_task_get_draw_dsc(t);
+    if (!base || base->part != LV_PART_ITEMS || lv_draw_task_get_type(t) != LV_DRAW_TASK_TYPE_FILL) return;
+    const char *b = kb_button(lv_buttonmatrix_get_button_text(lv_event_get_target(e), base->id1));
+    if (!b) return;
+    lv_area_t a, at; lv_draw_task_get_area(t, &a);
+    at.x1 = a.x1 + 5; at.y1 = a.y1 + 5; at.x2 = at.x1 + 17; at.y2 = at.y1 + 17;
+    lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r);
+    r.bg_color = ink(); r.bg_opa = LV_OPA_70; r.radius = LV_RADIUS_CIRCLE;
+    lv_draw_rect(base->layer, &r, &at);
+    lv_draw_label_dsc_t l; lv_draw_label_dsc_init(&l);
+    l.font = &inter_hud; l.color = paper(); l.text = b; l.align = LV_TEXT_ALIGN_CENTER;
+    at.y1 += (18 - lv_font_get_line_height(&inter_hud)) / 2;
+    lv_draw_label(base->layer, &l, &at);
+}
+static int kb_buttons(unsigned pressed) {                            /* the buttons that type: 1 if B leaves (nothing typed) */
+    const unsigned typing = WUP_B | WUP_Y | WUP_X | WUP_MINUS | WUP_PLUS | WUP_L | WUP_R;
+    if (pressed & typing) kit_click();
+    if (pressed & WUP_B) { if (lv_textarea_get_text(kb_ta)[0]) lv_textarea_delete_char(kb_ta); else return 1; }
+    if (pressed & WUP_Y) lv_textarea_add_char(kb_ta, ' ');
+    if (pressed & WUP_L) lv_textarea_cursor_left(kb_ta);
+    if (pressed & WUP_R) lv_textarea_cursor_right(kb_ta);
+    if (pressed & (WUP_X | WUP_MINUS)) {
+        lv_keyboard_mode_t m = lv_keyboard_get_mode(kb_obj), to;
+        if (pressed & WUP_X) to = m == LV_KEYBOARD_MODE_TEXT_LOWER ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER;
+        else to = m == LV_KEYBOARD_MODE_SPECIAL ? LV_KEYBOARD_MODE_TEXT_LOWER : LV_KEYBOARD_MODE_SPECIAL;
+        uint32_t sel = lv_buttonmatrix_get_selected_button(kb_obj);
+        lv_keyboard_set_mode(kb_obj, to);
+        lv_buttonmatrix_set_selected_button(kb_obj, sel == LV_BUTTONMATRIX_BUTTON_NONE ? 0 : sel);
+    }
+    if (pressed & WUP_PLUS) lv_obj_send_event(kb_obj, LV_EVENT_READY, NULL);
+    return 0;
+}
+static void kb_key(lv_event_t *e) {                                   /* a click for every move (held: every repeat) and key */
+    uint32_t k = lv_event_get_key(e);
+    if (k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT || k == LV_KEY_ENTER) kit_click();
+}
+static void kb_screen(lv_obj_t *scr) {
+    lv_obj_t *t = lv_label_create(scr);
+    lv_label_set_text(t, kb_title); lv_obj_align(t, LV_ALIGN_TOP_LEFT, 32, 20);
+    lv_obj_t *ta = kb_ta = lv_textarea_create(scr);
+    lv_textarea_set_one_line(ta, true); lv_textarea_set_max_length(ta, (uint32_t)kb_max); lv_textarea_set_placeholder_text(ta, kb_hint);
+    lv_textarea_set_text(ta, kb_start);
+    lv_obj_set_width(ta, 790); lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 60);
+    lv_group_remove_obj(ta);
+    lv_obj_t *kb = kb_obj = lv_keyboard_create(scr);
+    lv_obj_set_size(kb, LV_PCT(100), 330);
+    lv_keyboard_set_textarea(kb, ta);
+    lv_obj_add_event_cb(kb, kb_event, LV_EVENT_READY, NULL); lv_obj_add_event_cb(kb, kb_event, LV_EVENT_CANCEL, NULL);
+    lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUS_KEY); lv_obj_set_style_border_width(kb, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUSED); lv_obj_set_style_border_width(kb, 0, 0);
+    lv_obj_add_flag(kb, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS); lv_obj_add_event_cb(kb, kb_draw, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_add_event_cb(kb, kb_key, LV_EVENT_KEY, NULL);
+    lv_group_focus_obj(kb);
+    lv_obj_add_state(ta, LV_STATE_FOCUSED);                          /* (the text's cursor, blinking where the next letter goes) */
+    for (int st = 0; st < 2; st++) {
+        lv_style_selector_t c = (lv_style_selector_t)LV_PART_CURSOR | (st ? LV_STATE_FOCUSED : 0);
+        lv_obj_set_style_bg_opa(ta, LV_OPA_TRANSP, c);
+        lv_obj_set_style_border_side(ta, LV_BORDER_SIDE_LEFT, c); lv_obj_set_style_border_width(ta, 2, c);
+        lv_obj_set_style_border_color(ta, lv_palette_main(LV_PALETTE_BLUE), c); lv_obj_set_style_border_opa(ta, LV_OPA_COVER, c);
+        lv_obj_set_style_anim_duration(ta, 530, c);
+    }
+    lv_buttonmatrix_set_selected_button(kb, 1); lv_obj_add_state(kb, LV_STATE_FOCUS_KEY);
+}
+void kit_ask_text(const char *title, const char *hint, const char *text, int max, void (*done)(const char *text)) {
+    snprintf(kb_title, sizeof kb_title, "%s", title); snprintf(kb_hint, sizeof kb_hint, "%s", hint ? hint : "");
+    snprintf(kb_start, sizeof kb_start, "%s", text ? text : "");
+    kb_max = max > 0 && max < (int)sizeof kb_text ? max : (int)sizeof kb_text - 1;
+    kb_done = done; kb_text[0] = 0;
+    kit_push(kb_screen);
 }
 
 /* ---- screens: a stack, built again when they change */
@@ -227,6 +324,11 @@ int kit_step(void) {
     if (wup_alert_shown()) {                       /* an alert (wup_alert): the buttons are its own */
         if (pressed & (WUP_A | WUP_B | WUP_LEFT | WUP_RIGHT)) kit_click();
         wup_alert_step(pressed);
+        return 1;
+    }
+    if (stack[depth] == kb_screen) {                   /* the keyboard: its buttons type (A is LVGL's: the selected key) */
+        if (kb_buttons(pressed)) kit_pop();
+        if (++ticks % 100 == 0) status_text();
         return 1;
     }
     if (pressed & WUP_A) { kit_click(); if (on_a) { void (*f)(void) = on_a; f(); return 1; } }

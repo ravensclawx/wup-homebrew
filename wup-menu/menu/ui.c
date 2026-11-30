@@ -220,6 +220,11 @@ static void kb_buttons(unsigned pressed, unsigned *left) {   /* the buttons that
     }
     if (pressed & WUP_PLUS) lv_obj_send_event(kb, LV_EVENT_READY, NULL);
 }
+static void kb_key(lv_event_t *e) {                 /* a click for every move (held: every repeat) and key typed */
+    uint32_t k = lv_event_get_key(e);
+    if (k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT || k == LV_KEY_ENTER) sound_click();
+}
+static void round_icon(lv_obj_t *im) { wup_round_icon(im); }      /* (libwup: a rounded mask; works in software) */
 static void kb_screen(lv_obj_t *scr) {
     lv_obj_t *t = lv_label_create(scr);
     lv_label_set_text(t, kb_title); lv_obj_align(t, LV_ALIGN_TOP_LEFT, 32, 20);
@@ -234,6 +239,7 @@ static void kb_screen(lv_obj_t *scr) {
     lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUS_KEY); lv_obj_set_style_border_width(kb, 0, LV_STATE_FOCUS_KEY);   /* (no focus line: it is all there is) */
     lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUSED); lv_obj_set_style_border_width(kb, 0, 0);
     lv_obj_add_flag(kb, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS); lv_obj_add_event_cb(kb, kb_draw, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_add_event_cb(kb, kb_key, LV_EVENT_KEY, NULL);
     lv_group_focus_obj(kb);
     /* the text's cursor: a thin line, blinking, where the next letter goes. (The text box is not what the buttons move
        in, the keyboard is: it is given the state its cursor shows in, and the cursor its look, by hand) */
@@ -747,6 +753,7 @@ static void store_screen(lv_obj_t *scr) {
             lv_obj_t *im = lv_obj_get_child(b, 0);
             lv_obj_set_size(im, WUP_ICON, WUP_ICON); lv_image_set_inner_align(im, LV_IMAGE_ALIGN_CENTER);
             lv_obj_set_style_bg_color(im, lv_color_white(), 0); lv_obj_set_style_bg_opa(im, LV_OPA_COVER, 0);
+            round_icon(im);
         }
     }
 }
@@ -781,6 +788,7 @@ static void home_screen(lv_obj_t *scr) {
         const char *sub = a->description;
         if (sub[0]) snprintf(t, sizeof t, "%s\n%s", a->name, sub); else snprintf(t, sizeof t, "%s", a->name);
         lv_obj_t *b = row(l, img ? img : LV_SYMBOL_FILE, t, a->version, on_app, (void *)(intptr_t)i);
+        if (img) round_icon(lv_obj_get_child(b, 0));
         lv_obj_add_event_cb(b, on_focus, LV_EVENT_FOCUSED, (void *)(intptr_t)i);
     }
     if (!apps_count) {                              /* an empty place for an app, and three words */

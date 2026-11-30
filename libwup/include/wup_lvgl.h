@@ -22,6 +22,10 @@
 #define WUP_SYMBOL_GLOBE     "\xEF\x82\xAC"     /* f0ac a globe (a web address) */
 
 lv_display_t *wup_lvgl_init(void);
+/* an app's icon (an image, WUP_ICON square) with the menu's rounded corners (WUP_ICON_RADIUS): drawn through a rounded,
+   smoothed mask, so the corners show whatever is behind it (a white row, the blue selected one). LVGL's own image
+   radius is drawn by GPUs only; this works in software */
+void wup_round_icon(lv_obj_t *image);
 void wup_lvgl_run(int ms);                 /* draw and handle input for about ms milliseconds (the system runs too) */
 lv_indev_t *wup_lvgl_touch(void);
 lv_indev_t *wup_lvgl_keys(void);

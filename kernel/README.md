@@ -29,13 +29,14 @@ make            # -> build/kernel.bin (an image linked at 0x10000)
 | `flash.c`, `spi.c` | the 32 MB SPI flash and the power chip (UIC) on the same bus |
 | `uic.c`, `input.c` | the power chip: input reports, battery, LCD power, power off |
 | `i2c.c` | the bus to the panel and the sound codec |
+| `nfc.c` | the NFC reader (a Broadcom BCM20791 on the SPI bus): its patch from Nintendo's bank, as the Wi-Fi firmware; NCI; NFC-A tags (amiibo) |
 
 ## Services for apps
 
 libwup reaches the kernel through one table ([libwup/include/wupk.h](../libwup/include/wupk.h)), whose address is
-at 0x80. It only grows at its end; `version` says how far it goes (now 3): tasks and semaphores, time, the input
+at 0x80. It only grows at its end; `version` says how far it goes (now 6): tasks and semaphores, time, the input
 report, the UIC, the backlight, flash, Wi-Fi (ioctls, join, frames), the log, the screen, sound, the microphone and
-rumble. Apps do not call it themselves: libwup's API is built on it.
+rumble, video and the camera, and NFC. Apps do not call it themselves: libwup's API is built on it.
 
 ## RAM
 

@@ -94,6 +94,7 @@ static const wupk_t table = {
     CAM_FRAME, k_cam_open, cam_ready, cam_next, cam_convert, cam_stop,
     k_cam_enc_open, k_cam_enc_read, cam_enc_restart, k_cam_enc_starts, cam_enc_stop,
     flash_erase64k,
+    nfc_open, (int (*)(wupk_nfc_tag_t *))nfc_poll, nfc_transceive, nfc_release, nfc_close,
 };
 
 void kapi_init(void) {

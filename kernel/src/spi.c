@@ -95,3 +95,22 @@ int spi_xfer(u32 cs, const u8 *out, u32 nout, const u8 *out2, u32 nout2, u8 *in,
     bus_unlock();
     return r;
 }
+
+/* a transaction in steps, for a chip that talks back in the middle of one (the NFC controller: its ready line is
+   watched while it is selected, and a reply's length is read before the reply). The bus is held from spi_begin to
+   spi_end: keep it short */
+void spi_begin(u32 cs) {
+    bus_lock();
+    REG(0xf0004000u) |= 0x8003;
+    SPI(0x00) = 0x8018;
+    REG(cs) = 0xc200;
+    SPI(0x04) &= ~0x200u;
+    SPI(0x04) &= ~0x2u;
+}
+int spi_send(const u8 *p, u32 n) { SPI(0x04) &= ~0x2u; return send(p, n); }
+int spi_recv(u8 *p, u32 n) { return receive(p, n); }
+void spi_end(u32 cs) {
+    SPI(0x04) |= 0x200;
+    REG(cs) = 0xc300;
+    bus_unlock();
+}

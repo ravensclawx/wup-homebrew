@@ -8,6 +8,7 @@
 #include <stdint.h>
 #define WUP_MAGIC 0x30505557u              /* "WUP0" */
 #define WUP_ICON  64                       /* icon size in pixels (square) */
+#define WUP_ICON_RADIUS 14                 /* its corners as the menu and the App Store show it (22% of its side) */
 typedef struct {
     uint32_t magic, hdr_size;
     uint32_t code_off, code_size, code_crc;

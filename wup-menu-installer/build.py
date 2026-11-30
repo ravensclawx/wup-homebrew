@@ -21,13 +21,19 @@ def payload(out):
     subprocess.run([sys.executable, tool, out], check=True)
 
 
+def menu_version():                                  # (the Homebrew Menu this installs: what its corner shows, #39)
+    import re
+    cfg = open(os.path.join(WUPMENU, 'menu', 'app.cfg')).read()
+    return re.search(r'MENU_VERSION="([^"]+)"', cfg).group(1)
+
+
 def main():
     os.makedirs(os.path.join(ROOT, 'payload'), exist_ok=True)
     payload(os.path.join(ROOT, 'payload', 'payload.bin'))
     plat = ['--platform', 'linux/amd64']
     subprocess.run(['docker', 'build', '-q'] + plat + ['-t', IMAGE, ROOT], check=True, stdout=subprocess.DEVNULL)
     for attempt in range(4):
-        if subprocess.run(['docker', 'run', '--rm'] + plat + ['-v', ROOT + ':/project', IMAGE, 'make']).returncode == 0: break
+        if subprocess.run(['docker', 'run', '--rm'] + plat + ['-v', ROOT + ':/project', IMAGE, 'make', 'APP_VERSION=' + menu_version()]).returncode == 0: break
     else: sys.exit('the build failed')
     print(os.path.join(ROOT, 'homebrew_menu_installer.wuhb'))
 

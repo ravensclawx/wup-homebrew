@@ -9,7 +9,7 @@ cd "$ROOT/data"
 xxd -i fa-solid-900.ttf | sed 's/unsigned char/static const unsigned char/; s/unsigned int/static const unsigned int/; s/_len =/_size =/' > "$OUT/gen/fa-solid-900_ttf.h"
 xxd -i ter-u32b.bdf | sed 's/unsigned char/static const unsigned char/; s/unsigned int/static const unsigned int/; s/_len =/_size =/' > "$OUT/gen/ter-u32b_bdf.h"
 cd "$HERE"
-VERSION=$(sed -n 's/^APP_VERSION[[:space:]]*:=[[:space:]]*//p' "$ROOT/Makefile")
+VERSION=$(sed -n 's/.*MENU_VERSION="\([^"]*\)".*/\1/p' "$ROOT/../wup-menu/menu/app.cfg")
 FLAGS="-O1 -w -I include -I $OUT/gen -I ../../source $(sdl2-config --cflags) -DAPP_VERSION=\"$VERSION\""
 cc $FLAGS -c ../../source/SDL_FontCache.c -o "$OUT/gen/fc.o"
 cc $FLAGS -c ../../source/fwpatch.c -o "$OUT/gen/fwpatch.o"

@@ -155,18 +155,39 @@ void Frame(const char* b, const char* a)                        // bars; the hin
     if (a) Hint(x, "A", a);
     if (b) Hint(x, "B", b);
 }
+/* text in lines no wider than max (words kept whole): a long reason ran off the screen (#39) */
+static std::vector<std::string> Wrap(int size, const std::string& text, int max)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t j = text.find(' ', i);
+        if (j == std::string::npos) j = text.size();
+        std::string word = text.substr(i, j - i), next = cur.empty() ? word : cur + " " + word;
+        if (!cur.empty() && Gfx::GetTextWidth(size, next) > max) { out.push_back(cur); cur = word; }
+        else cur = next;
+        i = j + 1;
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
 void Statement(const std::string& title, const std::string& line)
 {
     int mid = TOP + (H - TOP - BOTTOM) / 2;
-    Gfx::Print(W / 2, mid - 40, 72, INK, title, Gfx::ALIGN_CENTER);
-    if (!line.empty()) Gfx::Print(W / 2, mid + 50, 44, SUBTLE, line, Gfx::ALIGN_CENTER);
+    std::vector<std::string> lines = Wrap(44, line, W - 240);
+    int top = mid - 40 - (int)(lines.size() > 1 ? (lines.size() - 1) * 30 : 0);
+    Gfx::Print(W / 2, top, 72, INK, title, Gfx::ALIGN_CENTER);
+    for (size_t k = 0; k < lines.size(); k++) Gfx::Print(W / 2, top + 90 + (int)k * 60, 44, SUBTLE, lines[k], Gfx::ALIGN_CENTER);
 }
 void Row(int i, int y, const char* label, const std::string& detail, bool enabled)
 {
     const int x = 360, w = W - 720, h = 150;
     if (i == row) Rounded(x, y, w, h, 24, PICK);
     Gfx::Print(x + 48, y + 52, 52, enabled ? INK : SUBTLE, label, Gfx::ALIGN_LEFT | Gfx::ALIGN_VERTICAL);
-    Gfx::Print(x + 48, y + 108, 36, SUBTLE, detail, Gfx::ALIGN_LEFT | Gfx::ALIGN_VERTICAL);
+    int ds = 36;                                       // (a long detail smaller, never past the row)
+    while (ds > 24 && Gfx::GetTextWidth(ds, detail) > w - 96) ds -= 2;
+    Gfx::Print(x + 48, y + 108, ds, SUBTLE, detail, Gfx::ALIGN_LEFT | Gfx::ALIGN_VERTICAL);
 }
 
 void Disclaimer()

@@ -121,6 +121,7 @@ static void fill(struct stat *st, int dir, uint32_t size) {
 }
 int stat(const char *path, struct stat *st) {
     char b[192]; struct lfs_info i;
+    if (!wup_fs_ok()) { errno = EIO; return -1; }
     int r = lfs_stat(&fs_lfs, full(path, b, sizeof b), &i);
     if (r) return lfs_fail(r);
     fill(st, i.type == LFS_TYPE_DIR, i.size);
@@ -133,11 +134,12 @@ int fstat(int fd, struct stat *st) {
     return 0;
 }
 int isatty(int fd) { return fd < 3; }
-int unlink(const char *path) { char b[192]; int r = lfs_remove(&fs_lfs, full(path, b, sizeof b)); return r ? lfs_fail(r) : 0; }
+int unlink(const char *path) { char b[192]; if (!wup_fs_ok()) { errno = EIO; return -1; } int r = lfs_remove(&fs_lfs, full(path, b, sizeof b)); return r ? lfs_fail(r) : 0; }
 int rmdir(const char *path) { return unlink(path); }
-int mkdir(const char *path, mode_t mode) { char b[192]; (void)mode; int r = lfs_mkdir(&fs_lfs, full(path, b, sizeof b)); return r ? lfs_fail(r) : 0; }
+int mkdir(const char *path, mode_t mode) { char b[192]; (void)mode; if (!wup_fs_ok()) { errno = EIO; return -1; } int r = lfs_mkdir(&fs_lfs, full(path, b, sizeof b)); return r ? lfs_fail(r) : 0; }
 int rename(const char *from, const char *to) {
     char a[192], b[192];
+    if (!wup_fs_ok()) { errno = EIO; return -1; }
     int r = lfs_rename(&fs_lfs, full(from, a, sizeof a), full(to, b, sizeof b));
     return r ? lfs_fail(r) : 0;
 }
@@ -152,6 +154,7 @@ int kill(int pid, int sig) { (void)pid; _exit(128 + sig); }
 struct wup__dir { lfs_dir_t d; struct dirent e; };
 DIR *opendir(const char *path) {
     char b[192];
+    if (!wup_fs_ok()) { errno = EIO; return 0; }
     DIR *d = malloc(sizeof *d);
     if (!d) { errno = ENOMEM; return 0; }
     int r = lfs_dir_open(&fs_lfs, &d->d, full(path, b, sizeof b));

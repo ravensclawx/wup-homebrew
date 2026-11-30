@@ -155,11 +155,12 @@ int fs_erase(void (*tick)(void)) {                    /* an empty filesystem (th
 int fs_ok(void) { return mounted; }
 int fs_flash_read(u32 addr, void *dst, u32 len) { return WUPK->flash_read(addr, dst, len) ? -1 : 0; }   /* raw flash */
 u32 fs_size_kb(void) { return cfg.block_count * 4; }
-u32 fs_used_kb(void) { lfs_ssize_t n = lfs_fs_size(&fs_lfs); return n < 0 ? 0 : (u32)n * 4; }
+u32 fs_used_kb(void) { if (!mounted) return 0; lfs_ssize_t n = lfs_fs_size(&fs_lfs); return n < 0 ? 0 : (u32)n * 4; }
 
 static u8 fbuf[256] __attribute__((aligned(4)));
 static struct lfs_file_config fcfg = { .buffer = fbuf };
 int fs_read(const char *path, u32 off, void *dst, u32 len) {
+    if (!mounted) return LFS_ERR_IO;                  /* (unmounted, fs_lfs has no config: lfs would call through NULL) */
     lfs_file_t f; int r = lfs_file_opencfg(&fs_lfs, &f, path, LFS_O_RDONLY, &fcfg);
     if (r) return r;
     if (off) lfs_file_seek(&fs_lfs, &f, off, LFS_SEEK_SET);
@@ -168,6 +169,7 @@ int fs_read(const char *path, u32 off, void *dst, u32 len) {
     return (int)n;
 }
 int fs_write(const char *path, const void *src, u32 len) {
+    if (!mounted) return LFS_ERR_IO;
     fs__used_refresh();
     lfs_file_t f; int r = lfs_file_opencfg(&fs_lfs, &f, path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, &fcfg);
     if (r) return r;
@@ -175,12 +177,13 @@ int fs_write(const char *path, const void *src, u32 len) {
     r = lfs_file_close(&fs_lfs, &f);
     return n < 0 ? (int)n : r ? r : (int)n;
 }
-int fs_remove(const char *path) { return lfs_remove(&fs_lfs, path); }
+int fs_remove(const char *path) { if (!mounted) return LFS_ERR_IO; return lfs_remove(&fs_lfs, path); }
 /* one file written piece by piece (wuplink receiving a large app) */
 static lfs_file_t sf; static int sf_open;
 static u8 sbuf[256] __attribute__((aligned(4)));
 static struct lfs_file_config scfg = { .buffer = sbuf };
 int fs_stream_open(const char *path) {
+    if (!mounted) return LFS_ERR_IO;
     if (sf_open) { lfs_file_close(&fs_lfs, &sf); sf_open = 0; }
     fs__used_refresh();
     int r = lfs_file_opencfg(&fs_lfs, &sf, path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, &scfg);
@@ -197,4 +200,4 @@ int fs_stream_close(void) {
     sf_open = 0;
     return lfs_file_close(&fs_lfs, &sf);
 }
-int fs_filesize(const char *path) { struct lfs_info i; int r = lfs_stat(&fs_lfs, path, &i); return r ? r : (int)i.size; }
+int fs_filesize(const char *path) { if (!mounted) return LFS_ERR_IO; struct lfs_info i; int r = lfs_stat(&fs_lfs, path, &i); return r ? r : (int)i.size; }

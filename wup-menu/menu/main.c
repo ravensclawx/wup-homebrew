@@ -29,7 +29,7 @@ static void share_load(void) {
 }
 void menu_share_save(void) {
     share_cfg.auth = (uint8_t)M.share_auth;
-    if (M.share_pass_set) { share_cfg.magic = SHR1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/sharing", &share_cfg, sizeof share_cfg); }
+    if (M.share_pass_set && fs_ok()) { share_cfg.magic = SHR1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/sharing", &share_cfg, sizeof share_cfg); }
     ftpd_set_auth(M.share_auth && M.share_pass_set, share_cfg.hash);
 }
 void menu_share_password(const char *pw) { ftpd_hash(pw, share_cfg.hash); M.share_pass_set = 1; M.share_auth = 1; menu_share_save(); }

@@ -135,15 +135,18 @@ static int old_sync(const struct lfs_config *c) { (void)c; return 0; }
 static u8 orbuf[256], opbuf[256], olbuf[64] __attribute__((aligned(4)));
 static u8 copybuf[4096] __attribute__((aligned(4)));
 static lfs_t old_lfs;
+/* the old filesystem's files into fs_lfs. A file or folder that can't be read is skipped (counted): one damaged file
+   must not keep every other file, and the storage, away for good. Only a write that fails stops it (-> < 0) */
+static int skipped;
 static int copy_tree(const char *dir, int depth) {
     static char path[8][192];
-    if (depth >= 8) return -1;
+    if (depth >= 8) { skipped++; return 0; }
     lfs_dir_t d; struct lfs_info inf; int r = 0;
-    if (lfs_dir_open(&old_lfs, &d, dir)) return -1;
+    if (lfs_dir_open(&old_lfs, &d, dir)) { skipped++; return 0; }
     while (r == 0 && lfs_dir_read(&old_lfs, &d, &inf) > 0) {
         if (!strcmp(inf.name, ".") || !strcmp(inf.name, "..")) continue;
         char *p = path[depth];
-        if ((unsigned)snprintf(p, sizeof path[0], "%s%s%s", dir, dir[1] ? "/" : "", inf.name) >= sizeof path[0]) { r = -1; break; }
+        if ((unsigned)snprintf(p, sizeof path[0], "%s%s%s", dir, dir[1] ? "/" : "", inf.name) >= sizeof path[0]) { skipped++; continue; }
         if (inf.type == LFS_TYPE_DIR) {
             int m = lfs_mkdir(&fs_lfs, p);
             if (m && m != LFS_ERR_EXIST) { r = m; break; }
@@ -153,16 +156,18 @@ static int copy_tree(const char *dir, int depth) {
         static lfs_file_t in, out;
         static u8 ib[256], ob[256] __attribute__((aligned(4)));
         static struct lfs_file_config icfg = { .buffer = ib }, ocfg = { .buffer = ob };
-        if ((r = lfs_file_opencfg(&old_lfs, &in, p, LFS_O_RDONLY, &icfg))) break;
+        if (lfs_file_opencfg(&old_lfs, &in, p, LFS_O_RDONLY, &icfg)) { skipped++; continue; }
         if ((r = lfs_file_opencfg(&fs_lfs, &out, p, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, &ocfg))) { lfs_file_close(&old_lfs, &in); break; }
+        int bad = 0;
         for (;;) {
             lfs_ssize_t n = lfs_file_read(&old_lfs, &in, copybuf, sizeof copybuf);
-            if (n <= 0) { if (n < 0) r = (int)n; break; }
+            if (n <= 0) { bad = n < 0; break; }
             if (lfs_file_write(&fs_lfs, &out, copybuf, (lfs_size_t)n) != n) { r = LFS_ERR_IO; break; }
         }
         lfs_file_close(&old_lfs, &in);
         int c = lfs_file_close(&fs_lfs, &out);
         if (!r) r = c;
+        if (!r && bad) { lfs_remove(&fs_lfs, p); skipped++; }   /* (half a file is worse than none) */
     }
     lfs_dir_close(&old_lfs, &d);
     return r;
@@ -181,8 +186,10 @@ static int move_misplaced(void) {
     int r = lfs_mount(&old_lfs, &ocfg);
     if (r == 0) {
         fs__used_refresh();
+        skipped = 0;
         r = copy_tree("/", 0);
         lfs_unmount(&old_lfs);
+        if (skipped) { WUPK->log("fs: moving the old filesystem: some files could not be read and were left\n"); }
         if (r) return r;
     }                                                 /* (not mountable: nothing to save; its superblock still goes) */
     for (u32 b = 0; b < 2; b++) if (WUPK->flash_erase4k(misplaced + b * 4096)) return LFS_ERR_IO;

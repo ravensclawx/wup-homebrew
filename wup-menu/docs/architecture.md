@@ -61,7 +61,7 @@ Version 1 changed LVC_ + 0x63a0e (a `bl` to its hook); installing version 2 puts
 
 **The filesystem's place.** The pad keeps its own message screens (pairing, errors, updating, low battery, the TV
 remote: pictures, in every language) twice, like its firmware: Lang1 and Lang2. A selector in the power chip's EEPROM
-(0x1256: 1 = Lang2, anything else = Lang1) says which copy Nintendo's firmware uses. A language update would be written
+(0x1356, read by LVC 0x3ba48: 0 = Lang1, 1 = Lang2; 0x1256, which 2.2.0 and older read, is touchscreen calibration) says which copy Nintendo's firmware uses. A language update would be written
 to the other copy and the selector flipped, so which copy is in use differs from pad to pad. The filesystem lives in the
 copy **not** in use (`libwup/src/fs.c`): the one that already holds it, or, on a pad without one, the copy the selector
 does not name, and only if the one it names really holds the screens; in any doubt, no filesystem. Checked in wup-emu

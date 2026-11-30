@@ -8,6 +8,7 @@
 #include "ftpd.h"
 #include "wup_hw.h"
 #include "wupfmt.h"
+#include "fs.h"
 
 WUP_APP("Homebrew Menu");
 menu_t M;
@@ -243,6 +244,11 @@ int main(void) {
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
     ui_start(resumed ? (int)pb->menu_sel : 0);
+    if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the
+                                                          pad uses: moved this start, libwup/src/fs.c) */
+        wup_alert("Apps Moved to a Safe Place",
+                  "An earlier version kept apps where the GamePad's own screens are stored. If Quick Start or the GamePad's own "
+                  "screens don't work, change the Wii U's language in System Settings, then change it back.", "OK", NULL, NULL, 0);
     while (!leaving) {
         wup_lvgl_run(10);
         autojoin_step();

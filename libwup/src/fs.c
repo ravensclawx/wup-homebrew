@@ -1,7 +1,7 @@
 /* fs: littlefs in the GamePad's spare copy of its language data (8 MB in one piece).
  * The pad keeps its message screens (pairing, errors, low battery...: pictures, in every language) twice, like its
- * firmware: Lang1 (0x900000-0x10FFFFF) and Lang2 (0x1100000-0x18FFFFF). A selector in the power chip's EEPROM (0x1256:
- * 1 = Lang2, anything else = Lang1) says which one Nintendo's firmware uses; a language update would be written to the
+ * firmware: Lang1 (0x900000-0x10FFFFF) and Lang2 (0x1100000-0x18FFFFF). A selector in the power chip's EEPROM (0x1356:
+ * 0 = Lang1, 1 = Lang2; see active_copy) says which one Nintendo's firmware uses; a language update would be written to the
  * other copy and the selector flipped, so which copy is in use differs from pad to pad (checked in wup-emu with every
  * flash read logged: the copy not selected is never read).
  * So the filesystem lives in the copy the pad does NOT use: the one that already holds it, or, on a pad without one,
@@ -9,6 +9,7 @@
  * there is no filesystem, never a guess. (No language update comes to these pads: firmware 7677 is Nintendo's last.)
  * The flash is the kernel's (wupk.h). */
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include "littlefs/lfs.h"
 #include "fs.h"
@@ -80,24 +81,30 @@ static int has_screens(u32 base) {                    /* language data: how many
     if (WUPK->flash_read(base, &n, 4)) return 0;
     return n >= 1 && n <= 1024;
 }
-/* -> ext[]. The copy that holds our filesystem; on a pad that has none yet, the one the
-   selector does not use (the UIC's EEPROM 0x1256: 1 = Nintendo uses Lang2), and only if the one in use really holds
-   Nintendo's screens: in any doubt no filesystem, rather than a wrong copy formatted */
+/* Nintendo's selector: LVC 0x3ba48 reads it from its RAM copy of the UIC EEPROM (0x1100-0x16FF, read at start-up) at
+   +0x256, i.e. EEPROM 0x1356; 0x2d44e then reads Lang1 for 0, Lang2 for 1, and stops on anything else (traced in wup-emu
+   with a pad's own EEPROM, 2026-11-30). Up to 2.2.0 this read 0x1256, which is the factory touchscreen calibration
+   (0x1251: 35 00 1E 00 22 03 ...: screen points and their raw readings): on a pad that uses Lang2 the filesystem was
+   then made in the copy Nintendo's firmware uses, and its screens and menus lost (Quick Start "preparing", #37, #40).
+   -> 0 Lang1, 1 Lang2, -1 not known */
+static int active_copy(void) {
+    u8 q[4] = { 0x03, 0x13, 0x56, 1 }, sel = 0xff;
+    if (WUPK->uic(q, 4, &sel, 1)) return -1;
+    return sel <= 1 ? sel : -1;
+}
+static u32 misplaced;                                 /* a filesystem in the copy Nintendo uses (made by 2.2.0 or older) */
+/* -> ext[]. Always the copy Nintendo's firmware does NOT use (its selector, above), and only when the one it uses
+   really holds its screens: in any doubt no filesystem, rather than a copy Nintendo needs formatted. A filesystem
+   found in the copy in use is not mounted: the menu moves its files over (fs_mount) */
 static int place(int repair) {
     (void)repair;
-    int f1 = has_fs(LANG1), f2 = has_fs(LANG2);
-    if (f1 < 0 || f2 < 0) return -1;
-    u32 at;
-    if (f1 == 1 && f2 != 1) at = LANG1;
-    else if (f2 == 1 && f1 != 1) at = LANG2;
-    else if (f1 == 1 && f2 == 1) return -1;           /* (both: which is ours is not known) */
-    else {
-        u8 q[4] = { 0x03, 0x12, 0x56, 1 }, sel = 0xff;
-        if (WUPK->uic(q, 4, &sel, 1) || sel > 1) return -1;
-        u32 used = sel == 1 ? LANG2 : LANG1;
-        if (!has_screens(used)) return -1;
-        at = used == LANG2 ? LANG1 : LANG2;
-    }
+    int a = active_copy();
+    if (a < 0) return -1;
+    u32 used = a ? LANG2 : LANG1, at = a ? LANG1 : LANG2;
+    int fu = has_fs(used);
+    if (fu < 0 || has_fs(at) < 0) return -1;
+    misplaced = fu == 1 ? used : 0;
+    if (!misplaced && !has_screens(used)) return -1;
     ext[0].lo = at; ext[0].hi = at + LANG_SIZE;
     return 0;
 }
@@ -112,13 +119,94 @@ static struct lfs_config cfg = {
 lfs_t fs_lfs;
 static int mounted;
 
+#ifndef FS_NO_FORMAT
+/* ---- a filesystem made in the copy Nintendo uses (2.2.0 and older on a pad that uses Lang2): its files are copied
+   into the spare copy, then its superblock erased, so it is never found again and Nintendo's data can be written back
+   there (by the console: changing the language). Read only until that last step; a start that stops part way copies
+   again from the beginning the next time. */
+static u32 old_base;
+static int old_read(const struct lfs_config *c, lfs_block_t b, lfs_off_t off, void *buf, lfs_size_t size) {
+    (void)c; if (b >= (LANG_SIZE >> 12)) return LFS_ERR_IO;
+    return WUPK->flash_read(old_base + (b << 12) + off, buf, size) ? LFS_ERR_IO : 0;
+}
+static int old_ro(const struct lfs_config *c, lfs_block_t b, lfs_off_t o, const void *p, lfs_size_t n) { (void)c; (void)b; (void)o; (void)p; (void)n; return LFS_ERR_IO; }
+static int old_noerase(const struct lfs_config *c, lfs_block_t b) { (void)c; (void)b; return LFS_ERR_IO; }
+static int old_sync(const struct lfs_config *c) { (void)c; return 0; }
+static u8 orbuf[256], opbuf[256], olbuf[64] __attribute__((aligned(4)));
+static u8 copybuf[4096] __attribute__((aligned(4)));
+static lfs_t old_lfs;
+static int copy_tree(const char *dir, int depth) {
+    static char path[8][192];
+    if (depth >= 8) return -1;
+    lfs_dir_t d; struct lfs_info inf; int r = 0;
+    if (lfs_dir_open(&old_lfs, &d, dir)) return -1;
+    while (r == 0 && lfs_dir_read(&old_lfs, &d, &inf) > 0) {
+        if (!strcmp(inf.name, ".") || !strcmp(inf.name, "..")) continue;
+        char *p = path[depth];
+        if ((unsigned)snprintf(p, sizeof path[0], "%s%s%s", dir, dir[1] ? "/" : "", inf.name) >= sizeof path[0]) { r = -1; break; }
+        if (inf.type == LFS_TYPE_DIR) {
+            int m = lfs_mkdir(&fs_lfs, p);
+            if (m && m != LFS_ERR_EXIST) { r = m; break; }
+            r = copy_tree(p, depth + 1);
+            continue;
+        }
+        static lfs_file_t in, out;
+        static u8 ib[256], ob[256] __attribute__((aligned(4)));
+        static struct lfs_file_config icfg = { .buffer = ib }, ocfg = { .buffer = ob };
+        if ((r = lfs_file_opencfg(&old_lfs, &in, p, LFS_O_RDONLY, &icfg))) break;
+        if ((r = lfs_file_opencfg(&fs_lfs, &out, p, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, &ocfg))) { lfs_file_close(&old_lfs, &in); break; }
+        for (;;) {
+            lfs_ssize_t n = lfs_file_read(&old_lfs, &in, copybuf, sizeof copybuf);
+            if (n <= 0) { if (n < 0) r = (int)n; break; }
+            if (lfs_file_write(&fs_lfs, &out, copybuf, (lfs_size_t)n) != n) { r = LFS_ERR_IO; break; }
+        }
+        lfs_file_close(&old_lfs, &in);
+        int c = lfs_file_close(&fs_lfs, &out);
+        if (!r) r = c;
+    }
+    lfs_dir_close(&old_lfs, &d);
+    return r;
+}
+static int fs_moved;
+int fs_was_moved(void) { return fs_moved; }
+/* the spare copy is mounted (fs_lfs) and empty or partly copied; -> 0 when every file is over and the old superblock gone */
+static int move_misplaced(void) {
+    static struct lfs_config ocfg = {
+        .read = old_read, .prog = old_ro, .erase = old_noerase, .sync = old_sync,
+        .read_size = 16, .prog_size = 16, .block_size = 4096, .block_count = LANG_SIZE >> 12,
+        .cache_size = 256, .lookahead_size = 64, .block_cycles = 500,
+        .read_buffer = orbuf, .prog_buffer = opbuf, .lookahead_buffer = olbuf,
+    };
+    old_base = misplaced;
+    int r = lfs_mount(&old_lfs, &ocfg);
+    if (r == 0) {
+        fs__used_refresh();
+        r = copy_tree("/", 0);
+        lfs_unmount(&old_lfs);
+        if (r) return r;
+    }                                                 /* (not mountable: nothing to save; its superblock still goes) */
+    for (u32 b = 0; b < 2; b++) if (WUPK->flash_erase4k(misplaced + b * 4096)) return LFS_ERR_IO;
+    misplaced = 0; fs_moved = 1;
+    return 0;
+}
+#endif
+
 int fs_mount(int *formatted) {
     *formatted = 0;
     if (place(1)) return LFS_ERR_IO;                  /* (which copy is the spare is not known: nothing is touched) */
     cfg.block_count = total_blocks();
-    int r = lfs_mount(&fs_lfs, &cfg);
 #ifdef FS_NO_FORMAT
+    if (misplaced) return LFS_ERR_IO;                 /* (the menu moves it first) */
+    int r = lfs_mount(&fs_lfs, &cfg);
     if (r) return r;                                  /* apps never format: only the menu may */
+#else
+    int r;
+    if (misplaced) {                                  /* a fresh filesystem in the spare copy, the old one's files into it */
+        if ((r = lfs_format(&fs_lfs, &cfg)) || (r = lfs_mount(&fs_lfs, &cfg))) return r;
+        mounted = 1;                                  /* (for fs__used_refresh while copying) */
+        r = move_misplaced();
+        if (r) { lfs_unmount(&fs_lfs); mounted = 0; return r; }
+    } else r = lfs_mount(&fs_lfs, &cfg);
 #endif
     if (r) {                                          /* first use: an empty filesystem */
         r = lfs_format(&fs_lfs, &cfg);
@@ -148,6 +236,10 @@ int fs_erase(void (*tick)(void)) {                    /* an empty filesystem (th
     (void)tick;
     if (!ext[0].lo && place(0)) return LFS_ERR_IO;    /* (never mounted: where it would be; not known: nothing touched) */
     if (mounted) { lfs_unmount(&fs_lfs); mounted = 0; }
+    if (misplaced) {                                  /* (Reset: an old one in the copy in use goes too, unmoved) */
+        for (u32 b = 0; b < 2; b++) if (WUPK->flash_erase4k(misplaced + b * 4096)) return LFS_ERR_IO;
+        misplaced = 0;
+    }
     cfg.block_count = total_blocks();
     return lfs_format(&fs_lfs, &cfg);
 }

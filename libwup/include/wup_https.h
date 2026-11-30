@@ -33,3 +33,4 @@ enum {
     WUP_HTTPS_ENOMEM = -10,
 };
 int wup_https_tls_error(void);
+int wup_https_time(void);   /* the date from a plain HTTP Date header when SNTP has not set it (NTP blocked); 1: the time is known */

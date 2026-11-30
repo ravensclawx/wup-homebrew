@@ -7,6 +7,7 @@
 #include <time.h>
 #include "menu.h"
 #include "fs.h"
+#include "wup_https.h"
 
 const clock_zone_t clock_zones[] = {
     { "UTC", "UTC", "UTC0" },
@@ -64,10 +65,13 @@ int clock_24h(void) { return cfg.h24; }
 void clock_set_24h(int on) { cfg.h24 = (uint8_t)!!on; save(); }
 
 /* SNTP: started the first time there is an address (libwup: wup_net_time; lwIP asks again every hour by itself) */
+static uint32_t mono_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 void clock_network(int online) {
-    if (!online || sntp_on) return;
-    wup_net_time();
-    sntp_on = 1;
+    static uint32_t since; static int http_tried;
+    if (!online) return;
+    if (!sntp_on) { wup_net_time(); sntp_on = 1; since = mono_ms(); return; }
+    /* SNTP silent for 10 s (some networks block NTP, #29): the date from an HTTP Date header instead, once */
+    if (!http_tried && !wup_time_known() && mono_ms() - since > 10000) { http_tried = 1; wup_https_time(); }
 }
 
 /* "9:41" (12-hour, as a status bar shows it: no AM/PM) or "21:41"; long: "Tue, Nov 18, 9:41 PM" or "Tue, Nov 18, 21:41";

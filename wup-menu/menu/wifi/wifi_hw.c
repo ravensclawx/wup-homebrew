@@ -19,34 +19,84 @@ int wifi_bringup(void) {
     if (!r) radio_ok = 1;
     return r;
 }
-int wifi_scan(wifi_net *out, int max) {
-    u8 p[68] __attribute__((aligned(4))); __builtin_memset(p, 0, sizeof p);
+/* Scanning. The kernel's ioctls carry at most 1536 bytes (kernel/src/wifi.c), and a network's entry in the results
+   (bss_info and its IEs) is 100-500 bytes: 2.0 to 2.2.0 asked for 8 KB, which the kernel refused (-100) before the
+   radio saw it, so the list was always empty (#30, #20). Now: the results in 1536 bytes, and when they do not fit
+   (BCME_BUFTOOSHORT, -14: a busy place) the scan again a few channels at a time, a group that still does not fit one
+   channel at a time, and everything merged. */
+#define RES_MAX 1536
+#define E_BUFTOOSHORT (-14)
+#define E_NOTREADY (-25)
+static void scan_params(u8 *p, const u16 *chans, int nch) {     /* wl_scan_params: any SSID, any BSSID, the firmware's
+                                                                   timings, then the channels (none: all) */
+    __builtin_memset(p, 0, 68 + 2 * 8);
     for (int i = 0; i < 6; i++) p[36 + i] = 0xff;
     p[42] = 2;
     for (int i = 0; i < 4; i++) *(int *)(p + 44 + 4 * i) = -1;
-    int r = ioctl_(50 /* WLC_SCAN */, p, sizeof p, sizeof p, 1);
-    if (r) return r < 0 ? r : -r;
-    for (int i = 0; i < 35; i++) DLY(200);         /* (the scan visits every channel: ~7 s) */
-    u32 hdr[3] = { 0x2000, 0, 0 };
-    if (ioctl_(51 /* WLC_SCAN_RESULTS */, hdr, 12, 0x2000, 0)) return -1;
-    u32 buflen = *(u32 *)iobuf, count = *(u32 *)(iobuf + 8), off = 12;
-    if (buflen > 0x2000) buflen = 0x2000;
-    int n = 0;
+    *(u32 *)(p + 64) = (u32)nch;
+    for (int i = 0; i < nch; i++) __builtin_memcpy(p + 68 + 2 * i, &chans[i], 2);
+}
+static void merge(const u8 *res, wifi_net *out, int *n, int max) {
+    u32 buflen = *(const u32 *)res, count = *(const u32 *)(res + 8), off = 12;
+    if (buflen > RES_MAX) buflen = RES_MAX;
     for (u32 i = 0; i < count && off + 80 <= buflen; i++) {
-        u8 *b = iobuf + off; u32 blen = *(u32 *)(b + 4);
+        const u8 *b = res + off; u32 blen = *(const u32 *)(b + 4);
+        if (blen < 80 || off + blen > buflen) break;
         u32 sl = b[18] > 32 ? 32 : b[18];
-        int ch = *(u16 *)(b + 72) & 0xff, rssi = *(int16_t *)(b + 78), sec = (*(u16 *)(b + 16) & 0x10) != 0;
+        int ch = *(const u16 *)(b + 72) & 0xff, rssi = *(const int16_t *)(b + 78), sec = (*(const u16 *)(b + 16) & 0x10) != 0;
         if (sl && ch >= 36) {
             int j;
-            for (j = 0; j < n; j++) if (out[j].ssid_len == sl && !__builtin_memcmp(out[j].ssid, b + 19, sl)) break;
-            if (j == n && n < max) { n++; out[j].rssi = -200; }
-            if (j < n && rssi > out[j].rssi) {
+            for (j = 0; j < *n; j++) if (out[j].ssid_len == sl && !__builtin_memcmp(out[j].ssid, b + 19, sl)) break;
+            if (j == *n && *n < max) { (*n)++; out[j].rssi = -200; }
+            if (j < *n && rssi > out[j].rssi) {
                 __builtin_memcpy(out[j].ssid, b + 19, sl); out[j].ssid[sl] = 0; out[j].ssid_len = (u8)sl;
                 __builtin_memcpy(out[j].bssid, b + 8, 6); out[j].channel = ch; out[j].rssi = rssi; out[j].secured = sec;
             }
         }
-        if (!blen) break;
         off += blen;
+    }
+}
+/* one scan: the channels (chanspecs; none: all), at least min_ms, then the results while the radio says not ready.
+   -> 0 (merged), E_BUFTOOSHORT, or another error */
+static int scan_once(const u16 *chans, int nch, int min_ms, wifi_net *out, int *n, int max) {
+    u8 p[68 + 2 * 8] __attribute__((aligned(4)));
+    scan_params(p, chans, nch);
+    int r = ioctl_(50 /* WLC_SCAN */, p, 68 + 2 * (u32)nch, 68 + 2 * (u32)(nch ? nch : 0), 1);
+    if (r) return r;
+    for (int t = 0; t < min_ms; t += 100) DLY(100);
+    for (int t = 0; ; t += 200) {
+        u32 hdr[3] = { RES_MAX, 0, 0 };
+        r = ioctl_(51 /* WLC_SCAN_RESULTS */, hdr, 12, RES_MAX, 0);
+        if (r != E_NOTREADY || t >= 10000) break;
+        DLY(200);
+    }
+    if (r) return r;
+    merge(iobuf, out, n, max);
+    return 0;
+}
+static u16 chanspec(int ch) { return (u16)(0x1b00 | ch); }       /* 5 GHz, 20 MHz, no sideband (wlioctl.h) */
+int wifi_scan(wifi_net *out, int max) {
+    int n = 0;
+    int r = scan_once(0, 0, 7000, out, &n, max);                  /* (every channel: ~7 s) */
+    if (r && r != E_BUFTOOSHORT) return r < 0 ? r : -r;
+    if (r == E_BUFTOOSHORT) {                                     /* too many to fit: the radio's channels, a few at a time */
+    u32 vc[1 + 64] = { 64 };
+    int nv = 0; static u16 ch[64];
+    if (!ioctl_(217 /* WLC_GET_VALID_CHANNELS */, vc, sizeof vc, sizeof vc, 0)) {
+        u32 c = *(u32 *)iobuf; if (c > 64) c = 64;
+        for (u32 i = 0; i < c; i++) { u32 v = *(u32 *)(iobuf + 4 + 4 * i); if (v >= 36 && v <= 165) ch[nv++] = (u16)v; }
+    }
+    if (!nv) {                                                    /* (not known: US's, the country the kernel sets) */
+        static const u8 us[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165 };
+        for (unsigned i = 0; i < sizeof us; i++) ch[nv++] = us[i];
+    }
+    for (int g = 0; g < nv; g += 4) {
+        u16 cs[4]; int k = 0;
+        for (; k < 4 && g + k < nv; k++) cs[k] = chanspec(ch[g + k]);
+        r = scan_once(cs, k, 120 * k + 200, out, &n, max);
+        if (r == E_BUFTOOSHORT)                                   /* (still too many: one channel at a time) */
+            for (int i = 0; i < k; i++) scan_once(&cs[i], 1, 320, out, &n, max);
+    }
     }
     for (int i = 1; i < n; i++)
         for (int j = i; j > 0 && out[j].rssi > out[j - 1].rssi; j--) { wifi_net t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }

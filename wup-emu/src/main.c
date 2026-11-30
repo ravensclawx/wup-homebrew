@@ -153,7 +153,7 @@ static const BtnName btn_names[] = {
     {"tv",0,0x20,0}, {"l3",0,0x80,0}, {"r3",0,0x40,0}, {"power",0,0,0x02}, {"p01",0,0,0x01}, {"p80",0,0,0x80}, {"p04",0,0,0x04}, {"p40",0,0,0x40}, {NULL,0,0,0}
 };
 typedef struct { const BtnName *btn; long long start, end; } Hold;
-static Hold holds[16]; static int nholds;
+static Hold holds[64]; static int nholds;
 typedef struct { int x, y; long long start, end; } Tap;
 static Tap taps[16]; static int ntaps;
 static void set_touch_screen(float lx, float ly, bool down) {
@@ -221,7 +221,7 @@ int main(int argc, char **argv) {
             taps[ntaps].start = atoll(argv[++i]) * (CPU_HZ / 1000); taps[ntaps].end = atoll(argv[++i]) * (CPU_HZ / 1000);
             ntaps++;
         }
-        else if (!strcmp(argv[i], "--hold") && i + 3 < argc && nholds < 16) {
+        else if (!strcmp(argv[i], "--hold") && i + 3 < argc && nholds < 64) {
             const char *n = argv[++i]; const BtnName *b = btn_names;
             while (b->name && strcmp(b->name, n)) b++;
             if (!b->name) { fprintf(stderr, "unknown button %s\n", n); return 1; }

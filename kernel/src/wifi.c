@@ -536,8 +536,9 @@ int wifi_scan(wifi_net_t *out, int max) {
     static u8 r[1536];
     u32 bl = sizeof r;
     int e = 0;
-    for (int attempt = 0; attempt < 3; attempt++) {        /* (just after start-up the results can stay "not ready"
-                                                              (-14): the scan is run again) */
+    for (int attempt = 0; attempt < 3; attempt++) {        /* (-14 is BCME_BUFTOOSHORT: more networks than fit; the
+                                                              menu's scan, wup-menu/menu/wifi/wifi_hw.c, then scans a
+                                                              few channels at a time. This one is not used.) */
         scan_done = 0;
         on_event = scan_event;
         e = wifi_ioctl(50, p, 64, 1);                      /* WLC_SCAN */

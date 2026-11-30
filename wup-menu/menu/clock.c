@@ -54,7 +54,7 @@ void clock_load(void) {
     if (!wup_time_known()) wup_time_set(1794994860, 0);        /* Wed Nov 18 2026, 9:41 */
 #endif
 }
-static void save(void) { cfg.magic = CLK1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/clock", &cfg, sizeof cfg); }
+static void save(void) { if (!fs_ok()) return; cfg.magic = CLK1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/clock", &cfg, sizeof cfg); }
 int clock_zone(void) { return zone_i; }
 void clock_set_zone(int i) {
     if (i < 0 || i >= clock_nzones) return;

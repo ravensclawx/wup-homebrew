@@ -43,5 +43,4 @@ void menu_refresh_info(void);              /* firmware and storage texts */
 void ui_start(int selected, unsigned flags);   /* flags: the hand-off block's (WUP_HO_UPD_*: updates found earlier) */
 void ui_step(void);                        /* once per loop: the buttons LVGL does not know (X, Y), deferred work, status */
 int ui_selected(void);
-unsigned ui_updates(void);
-int ui_busy(void);                         /* a job is running on its own thread (ui.c) */                 /* WUP_HO_UPD_* for the hand-off block (kept while apps run) */
+unsigned ui_updates(void);                 /* WUP_HO_UPD_* for the hand-off block (kept while apps run) */

@@ -56,8 +56,6 @@ static void ip_text(void) {
 void menu_poll(void) {
     if (!net_started) return;
     ip_text();
-    if (ui_busy()) return;                             /* (a job is using the network and the storage: the servers and the
-                                                          clock wait for it; the address goes on showing, a join needs it) */
     int on = M.ip[0] != 0;
     if (on && !M.cfg.debug_off && !dbg_open) { dbg_open = !dbgsrv_open(); printf("[menu] debug server on tcp 28802\n"); }
     if (dbg_open && M.cfg.debug_off) { dbgsrv_close(); dbg_open = 0; }
@@ -69,7 +67,6 @@ void menu_poll(void) {
     wuplink_step();
 }
 void menu_wait(int ms) {
-    if (wup_thread_self() >= 0) { wup_thread_sleep(ms); return; }   /* (a job's thread: the screen is drawn by its own) */
     for (int t = 0; t < ms && !leaving; t += 10) { wup_lvgl_run(10); menu_poll(); }
 }
 int menu_radio(void) {
@@ -123,7 +120,6 @@ void menu_forget(void) {
 /* the saved network, in steps from the main loop (the menu stays usable meanwhile) */
 static uint32_t aj_ticks; static wifi_net aj_net;
 static void autojoin_step(void) {
-    if (ui_busy()) return;                             /* (not while a job has the radio: a scan, a join) */
     switch (aj_state) {
     case 1:
         if (menu_radio()) { aj_state = 0; return; }

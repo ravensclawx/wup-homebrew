@@ -58,6 +58,31 @@ static void on_group_focus(lv_group_t *g) {
     if (f && n && lv_group_get_obj_by_index(g, n - 1) == f) lv_obj_scroll_to_y(lv_obj_get_parent(f), LV_COORD_MAX, quiet ? LV_ANIM_OFF : LV_ANIM_ON);
 }
 static void defer(void (*f)(void)) { deferred = f; }
+/* Slow work (the network, the flash, a key derived from a password) on a thread of its own, below the screen's in
+   priority: the screen goes on drawing while it runs, and a spinner keeps turning (it stalled whenever the work ran
+   here, between the few times it let the screen draw). The work touches nothing of LVGL's; while it runs the menu
+   takes no buttons, and its own use of the storage and the network pauses (ui_busy: menu_poll, the autojoin). Then
+   `after` runs here, on the screen's thread. A bar's progress comes back through job_pct. */
+static void (*job_work)(void), (*job_after)(void), (*next_work)(void), (*next_after)(void);
+static volatile int job_state, job_pct = -1;      /* job_state: 0 none, 1 working, 2 done */
+static int job_quiet, next_quiet;                  /* quiet: the buttons go on working (the look for updates at start) */
+int ui_busy(void) { return job_state != 0; }
+static void job_entry(void *a) { (void)a; job_work(); job_state = 2; }
+static void job_start(void (*work)(void), void (*after)(void), int quiet) {
+    if (job_state) { next_work = work; next_after = after; next_quiet = quiet; return; }   /* (after the one running) */
+    job_work = work; job_after = after; job_quiet = quiet; job_pct = -1; job_state = 1;
+    int h = wup_thread_start(job_entry, 0, 64 * 1024, -1);
+    if (h < 0) { work(); job_state = 2; } else wup_thread_detach(h);
+}
+static void bg(void (*work)(void), void (*after)(void)) { job_start(work, after, 0); }
+static void job_finish(void) {                     /* (the screen's thread: a job has ended) */
+    job_state = 0;
+    if (job_after) job_after();
+    if (next_work) { void (*w)(void) = next_work, (*a)(void) = next_after; int q = next_quiet; next_work = 0; job_start(w, a, q); }
+}
+static void job_wait(void) {                       /* (a quiet one, before something that uses the network or starts an app) */
+    while (job_state || next_work) { if (job_state == 2) job_finish(); else wup_sleep(10); }
+}
 
 /* ---- the parts of a screen */
 #define HUD 20                                     /* the size of everything in the bars: button badges, Wi-Fi, battery */
@@ -129,12 +154,26 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_t *list = lv_list_create(scr);
     lv_obj_set_width(list, LV_PCT(100)); lv_obj_set_flex_grow(list, 1);
     lv_obj_set_style_radius(list, 0, 0); lv_obj_set_style_border_width(list, 0, 0); lv_obj_set_style_pad_hor(list, 24, 0);
+    /* One fill under the list instead of three: the theme filled the screen (grey), the list (white) and every row
+       (white) on each frame of a scroll, and filling was two thirds of the time. Now the screen has the list's colour,
+       the list and its rows nothing (a row only when selected or pressed: row), and the two bars the screen's grey */
+    lv_color_t back = lv_obj_get_style_bg_color(scr, 0), card = lv_obj_get_style_bg_color(list, 0);
+    lv_obj_set_style_bg_color(scr, card, 0);
+    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(bar, back, 0); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     hint_bar(scr, hints);
+    lv_obj_t *hb = lv_obj_get_child(scr, -1);
+    lv_obj_set_style_bg_color(hb, back, 0); lv_obj_set_style_bg_opa(hb, LV_OPA_COVER, 0);
     return list;
 }
 static lv_obj_t *row(lv_obj_t *list, const void *icon, const char *text, const char *value, lv_event_cb_t cb, void *arg) {
     lv_obj_t *b = lv_list_add_button(list, icon, text);
     lv_obj_set_style_pad_ver(b, 16, 0);
+    /* (filled only when selected or pressed: the screen's colour is the list's, page) */
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_FOCUSED);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
     if (icon && lv_image_src_get_type(icon) == LV_IMAGE_SRC_SYMBOL) {       /* symbols differ in width: one column, so the texts line up */
         lv_obj_t *im = lv_obj_get_child(b, 0);
         lv_obj_set_width(im, 28); lv_image_set_inner_align(im, LV_IMAGE_ALIGN_CENTER);
@@ -224,7 +263,6 @@ static void kb_key(lv_event_t *e) {                 /* a click for every move (h
     uint32_t k = lv_event_get_key(e);
     if (k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT || k == LV_KEY_ENTER) sound_click();
 }
-static void round_icon(lv_obj_t *im) { wup_round_icon(im); }      /* (libwup: a rounded mask; works in software) */
 static void kb_screen(lv_obj_t *scr) {
     lv_obj_t *t = lv_label_create(scr);
     lv_label_set_text(t, kb_title); lv_obj_align(t, LV_ALIGN_TOP_LEFT, 32, 20);
@@ -305,20 +343,25 @@ static void do_scan(void) {
 #endif
     show(); return;
 #endif
-    if (menu_radio()) { nnets = -2; show(); return; }
+}
+static void scan_work(void) {                      /* (bg) */
+    if (menu_radio()) { nnets = -2; return; }
     int n = wifi_scan(nets, MAXN);
     nnets = n > 0 ? n : 0;
-    show();
 }
 static void joining_screen(lv_obj_t *scr) {         /* while it joins: no buttons */
     char t[48]; snprintf(t, sizeof t, "Joining %s\xE2\x80\xA6", net_pick < 0 ? other.ssid : nets[net_pick].ssid);
     busy(page(scr, "Wi-Fi", ""), t, "", NULL, NULL);
 }
 static void wifi_screen(lv_obj_t *scr);
-static void do_connect(void) {
-    wifi_net n = net_pick < 0 ? other : nets[net_pick];
-    fail_why = menu_connect(&n, kb_text);          /* (joined: Network shows its name; not: an alert says why) */
+static wifi_net join_net;
+static void connect_work(void) {                   /* (bg) */
+    join_net = net_pick < 0 ? other : nets[net_pick];
+    fail_why = menu_connect(&join_net, kb_text);   /* (joined: Network shows its name; not: an alert says why) */
     memset(kb_text, 0, sizeof kb_text);
+}
+static void do_connect(void) {
+    wifi_net n = join_net;
     if (fail_why) {
         static char t[64]; int pw = !strcmp(fail_why, "Incorrect Password");
         snprintf(t, sizeof t, pw ? "Incorrect Password for \"%s\"" : "Unable to Join \"%s\"", n.ssid);
@@ -332,7 +375,7 @@ static void do_connect(void) {
 static void start_join(void) {
     if (stack[depth] == kb_screen) depth--;        /* (the keyboard goes) */
     stack[++depth] = joining_screen; focus_at[depth] = 0; show();
-    defer(do_connect);
+    bg(connect_work, do_connect);
 }
 /* the network the pad is on: what it was given there, and a way off it (as a console shows its connection) */
 static void forget_go(void) {
@@ -408,7 +451,13 @@ static void wifi_screen(lv_obj_t *scr) {
     }
     if (nnets < 0) {
         busy(l, "Searching\xE2\x80\xA6", "", NULL, NULL);
+        {
+#ifdef MENU_PREVIEW
         defer(do_scan);
+#else
+        bg(scan_work, show);
+#endif
+        }
         return;
     }
     int listed = 0;
@@ -512,9 +561,10 @@ static void system_screen(lv_obj_t *scr) {
 
 /* ---- Reset: erase all content and settings; then the GamePad is turned off by hand */
 static lv_obj_t *erase_title, *erase_sub, *erase_spin;
-static void erase_tick(void) { lv_timer_handler(); }   /* (between sectors: the spinner keeps turning) */
+static int erase_r;
+static void erase_work(void) { erase_r = menu_reset(NULL); }   /* (bg: the spinner turns by itself) */
 static void do_erase(void) {
-    int r = menu_reset(erase_tick);
+    int r = erase_r;
     lv_obj_add_flag(erase_spin, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(erase_title, r ? "Not Everything Was Erased" : "Erased");
     lv_label_set_text(erase_sub, "You can now turn off the Wii U GamePad");
@@ -522,7 +572,7 @@ static void do_erase(void) {
 static void erasing_screen(lv_obj_t *scr) {
     erase_title = busy(page(scr, "Reset", ""), "Erasing\xE2\x80\xA6", "Don't turn off the GamePad.", &erase_sub, &erase_spin);
 }
-static void erase_go(void) { push(erasing_screen); defer(do_erase); }
+static void erase_go(void) { push(erasing_screen); bg(erase_work, do_erase); }
 static void on_erase(lv_event_t *e) {
     (void)e;
     wup_alert("Erase All Content and Settings", "Apps, their data, Wi-Fi and all settings are erased. This can't be undone.", "Erase", "Cancel", erase_go, 1);
@@ -534,22 +584,20 @@ static release_t rel;
 static int upd_err, upd_state;
 enum { UPD_CHECKING, UPD_NONE, UPD_AVAILABLE, UPD_INSTALLING, UPD_DONE, UPD_FAILED };
 static lv_obj_t *upd_sub, *upd_spin, *upd_bar;
-static void upd_idle(void) { wup_lvgl_run(0); menu_poll(); }
-static void upd_progress(int pct) { if (upd_bar) lv_bar_set_value(upd_bar, pct, LV_ANIM_OFF); }
-static void upd_check(void) {
-    catalog_idle = upd_idle;
+static void upd_progress(int pct) { job_pct = pct; }   /* (bg: the bar is set on the screen's thread, ui_step) */
+static void upd_check_work(void) {                 /* (bg) */
+    catalog_idle = NULL;
     upd_err = release_check(&rel);
     upd_state = upd_err ? UPD_FAILED : rel.url[0] && version_newer(rel.version, MENU_VERSION) ? UPD_AVAILABLE : UPD_NONE;
-    show();
 }
-static void upd_install(void) {
-    catalog_idle = upd_idle;
-    upd_err = release_install(&rel, upd_progress);
+static void upd_check(void) { bg(upd_check_work, show); }
+static void upd_install_work(void) { catalog_idle = NULL; upd_err = release_install(&rel, upd_progress); }   /* (bg) */
+static void upd_install_done(void) {
     upd_bar = 0;
     upd_state = upd_err ? UPD_FAILED : UPD_DONE;
     show();
 }
-static void upd_go(void) { upd_state = UPD_INSTALLING; show(); defer(upd_install); }
+static void upd_go(void) { upd_state = UPD_INSTALLING; show(); bg(upd_install_work, upd_install_done); }
 static void upd_off(void) { menu_wait(3000); wup_power_off(); }   /* (as the Wii U restarts after its update) */
 /* one line, centred, as the Wii U's System Update shows each step */
 static void upd_say(lv_obj_t *scr, const char *hints, const char *title, const char *line) {
@@ -588,19 +636,24 @@ static int st_has_update(const catalog_pkg *p);
 static unsigned updates;                           /* WUP_HO_UPD_* */
 unsigned ui_updates(void) { return updates; }
 static void home_led(void) { hw_home_led(updates & (WUP_HO_UPD_MENU | WUP_HO_UPD_APPS) ? 50 : 0); }
-static void news_idle(void) { wup_lvgl_run(0); menu_poll(); }
-static void news_check(void) {
-    catalog_idle = news_idle;
+static volatile unsigned news_found;
+static void news_work(void) {                      /* (bg, quiet) */
+    catalog_idle = NULL;
     static release_t r;
-    if (!release_check(&r) && r.url[0] && version_newer(r.version, MENU_VERSION)) updates |= WUP_HO_UPD_MENU;
+    unsigned f = 0;
+    if (!release_check(&r) && r.url[0] && version_newer(r.version, MENU_VERSION)) f |= WUP_HO_UPD_MENU;
     if (!catalog_load())
         for (int i = 0; i < catalog_count; i++)
-            if (!catalog_system(&catalog[i]) && st_has_update(&catalog[i])) { updates |= WUP_HO_UPD_APPS; break; }
-    updates |= WUP_HO_UPD_CHECKED;
+            if (!catalog_system(&catalog[i]) && st_has_update(&catalog[i])) { f |= WUP_HO_UPD_APPS; break; }
+    news_found = f;
+}
+static void news_done(void) {
+    updates |= news_found;
     home_led();
     unsigned u = updates & (WUP_HO_UPD_MENU | WUP_HO_UPD_APPS);
     if (u) wup_notice_icon(LV_SYMBOL_DOWNLOAD, u == WUP_HO_UPD_MENU ? "Software Update Available" : u == WUP_HO_UPD_APPS ? "App Updates Available" : "Updates Available");
 }
+static void news_check(void) { updates |= WUP_HO_UPD_CHECKED; job_start(news_work, news_done, 1); }
 static void seen(unsigned bit) { if (updates & bit) { updates &= ~bit; home_led(); } }
 static void on_update(lv_event_t *e) { (void)e; seen(WUP_HO_UPD_MENU); upd_state = UPD_CHECKING; push(update_screen); }
 
@@ -662,24 +715,37 @@ static void netloader_step(void) {
    app's page (Install, Update, Remove; developer, version, repository). Y: Repositories,
    the project's own and the person's (added by address) */
 static int st_loaded, st_err, st_pick, st_working, st_removing, st_act_err;
-static char st_icons[CATALOG_MAX][96];
+static const void *st_img[CATALOG_MAX];            /* each app's icon, made once when the list loads (wup_icon_rounded_src):
+                                                      opened from its PNG while drawing, more than four didn't fit LVGL's
+                                                      cache and were read and decoded again on every frame of a scroll */
 static lv_obj_t *st_bar;
-static void st_idle(void) { wup_lvgl_run(0); menu_poll(); }
-static void st_progress(int pct) { if (st_bar) lv_bar_set_value(st_bar, pct, LV_ANIM_OFF); }
+static char st_icon_path[CATALOG_MAX][96];         /* (the icons fetched by the work; made into images here, after it: LVGL's) */
+static void st_progress(int pct) { job_pct = pct; }   /* (bg: the bar is set on the screen's thread, ui_step) */
 static int st_has_update(const catalog_pkg *p) { return p->installed[0] && version_newer(p->version, p->installed); }
-static void st_load(void) {
-    catalog_idle = st_idle;
+static void st_load_work(void) {                   /* (bg) */
+    catalog_idle = NULL;
+    memset(st_icon_path, 0, sizeof st_icon_path);
     st_err = catalog_load();
     for (int i = 0; !st_err && i < catalog_count; i++) {
         const char *ic = catalog_system(&catalog[i]) ? NULL : catalog_icon(&catalog[i]);
-        snprintf(st_icons[i], sizeof st_icons[i], "%s", ic ? ic : "");
+        if (ic) snprintf(st_icon_path[i], sizeof st_icon_path[i], "%s", ic);
+    }
+}
+static void st_load_done(void) {
+    for (int i = 0; i < CATALOG_MAX; i++) {
+        wup_icon_free(st_img[i]); st_img[i] = 0;
+        if (st_icon_path[i][0]) st_img[i] = wup_icon_rounded_src(st_icon_path[i], 0xffffff);   /* (on white, as at home) */
     }
     st_loaded = 1; show();
 }
-static void st_act(void) {
-    catalog_idle = st_idle;
+static void st_load(void) { bg(st_load_work, st_load_done); }
+static void st_act_work(void) {                    /* (bg) */
+    catalog_idle = NULL;
     catalog_pkg *p = &catalog[st_pick];
     st_act_err = st_removing ? catalog_remove(p) : catalog_install(p, st_progress);
+}
+static void st_act_done(void) {
+    catalog_pkg *p = &catalog[st_pick];
     st_bar = 0; st_working = 0;
     if (!st_act_err) {
         if (st_removing) p->installed[0] = 0; else snprintf(p->installed, sizeof p->installed, "%s", p->version);
@@ -692,7 +758,7 @@ static void st_act(void) {
     show();
     wup_alert(st_removing ? "Couldn't Remove" : "Couldn't Install", catalog_why(st_act_err), "OK", NULL, NULL, 0);
 }
-static void st_start(int remove) { st_removing = remove; st_working = 1; show(); defer(st_act); }
+static void st_start(int remove) { st_removing = remove; st_working = 1; show(); bg(st_act_work, st_act_done); }
 static void on_st_install(lv_event_t *e) { (void)e; st_start(0); }
 static void st_remove_go(void) { st_start(1); }
 static void on_st_remove(lv_event_t *e) {
@@ -768,22 +834,19 @@ static void store_screen(lv_obj_t *scr) {
         if (catalog_system(p)) continue;
         char t[200];
         if (p->description[0]) snprintf(t, sizeof t, "%s\n%s", p->title, p->description); else snprintf(t, sizeof t, "%s", p->title);
-        lv_obj_t *b = row(l, st_icons[i][0] ? st_icons[i] : LV_SYMBOL_FILE, t, st_has_update(p) ? "Update" : p->installed[0] ? "Installed" : NULL, on_st_app, (void *)(intptr_t)i);
-        if (st_icons[i][0]) {                          /* (on white, as an app's icon is at home: wupack fills it in) */
-            lv_obj_t *im = lv_obj_get_child(b, 0);
-            lv_obj_set_size(im, WUP_ICON, WUP_ICON); lv_image_set_inner_align(im, LV_IMAGE_ALIGN_CENTER);
-            lv_obj_set_style_bg_color(im, lv_color_white(), 0); lv_obj_set_style_bg_opa(im, LV_OPA_COVER, 0);
-            round_icon(im);
-        }
+        row(l, st_img[i] ? st_img[i] : LV_SYMBOL_FILE, t, st_has_update(p) ? "Update" : p->installed[0] ? "Installed" : NULL, on_st_app, (void *)(intptr_t)i);
     }
 }
 static void store_open(void) { seen(WUP_HO_UPD_APPS); st_loaded = 0; push(store_screen); }
 
 /* ---- home: the installed apps */
-#define ICONS 12                                   /* icons kept in memory (8 KB each); apps after that show without */
-static lv_image_dsc_t icon[ICONS];
+#define ICONS 12                                   /* icons kept in memory (12 KB each); apps after that show without */
+static const void *icon[ICONS];                    /* made once (wup_icon_rounded: the corners in the icon) and kept while
+                                                      the same app is in that place: home is built again often */
+static char icon_of[ICONS][64];
 static void on_app(lv_event_t *e) {
     home_sel = (int)(intptr_t)lv_event_get_user_data(e);
+    job_wait();                                    /* (the look for updates, if it is still going: it uses the storage) */
     const char *err = menu_start(apps_list[home_sel].path);
     if (!err) for (int t = 0; t < 30; t += 10) wup_lvgl_run(10);      /* (the click heard before the menu goes) */
     if (err) { static char t[64]; snprintf(t, sizeof t, "\"%s\" Can't Be Opened", apps_list[home_sel].name); wup_alert(t, err, "OK", NULL, NULL, 0); }
@@ -791,24 +854,22 @@ static void on_app(lv_event_t *e) {
 static void on_focus(lv_event_t *e) { home_sel = (int)(intptr_t)lv_event_get_user_data(e); }
 static void home_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "+ App Store    Y Netloader    X Settings    A Open" : "+ App Store    Y Netloader    X Settings");
-    for (int i = 0; i < ICONS; i++) { free((void *)icon[i].data); icon[i].data = 0; }
+    for (int i = 0; i < ICONS; i++) {              /* (an app gone, or another in its place: its icon made again) */
+        const char *now = i < apps_count && apps_list[i].icon_off ? apps_list[i].path : "";
+        if (icon[i] && strcmp(icon_of[i], now)) { wup_icon_free(icon[i]); icon[i] = 0; icon_of[i][0] = 0; }
+    }
     for (int i = 0; i < apps_count; i++) {
         char t[140];
         const app_entry_t *a = &apps_list[i];
-        const void *img = NULL;
-        if (i < ICONS && a->icon_off) {
-            uint8_t *px = malloc(WUP_ICON * WUP_ICON * 2);
-            if (px && apps_load_icon(i, px)) {
-                icon[i].header.magic = LV_IMAGE_HEADER_MAGIC; icon[i].header.cf = LV_COLOR_FORMAT_RGB565;
-                icon[i].header.w = icon[i].header.h = WUP_ICON; icon[i].header.stride = WUP_ICON * 2;
-                icon[i].data = px; icon[i].data_size = WUP_ICON * WUP_ICON * 2;
-                img = &icon[i];
-            } else free(px);
+        if (i < ICONS && a->icon_off && !icon[i]) {
+            uint16_t *px = malloc(WUP_ICON * WUP_ICON * 2);
+            if (px && apps_load_icon(i, px) && (icon[i] = wup_icon_rounded(px))) snprintf(icon_of[i], sizeof icon_of[i], "%s", a->path);
+            free(px);
         }
+        const void *img = i < ICONS ? icon[i] : NULL;
         const char *sub = a->description;
         if (sub[0]) snprintf(t, sizeof t, "%s\n%s", a->name, sub); else snprintf(t, sizeof t, "%s", a->name);
         lv_obj_t *b = row(l, img ? img : LV_SYMBOL_FILE, t, a->version, on_app, (void *)(intptr_t)i);
-        if (img) round_icon(lv_obj_get_child(b, 0));
         lv_obj_add_event_cb(b, on_focus, LV_EVENT_FOCUSED, (void *)(intptr_t)i);
     }
     if (!apps_count) {                              /* an empty place for an app, and three words */
@@ -867,6 +928,14 @@ int ui_selected(void) { return home_sel; }
 void ui_step(void) {
     static unsigned held = ~0u; static int ticks; static char had_ip;
     unsigned b = wup_buttons(), pressed = b & ~held; held = b;
+    if (job_state == 2) { held = wup_buttons(); job_finish(); return; }
+    if (job_state == 1) {                          /* working: the bar, if it has one; no buttons (but for a quiet job) */
+        if (job_pct >= 0) {
+            if (upd_bar) lv_bar_set_value(upd_bar, job_pct, LV_ANIM_OFF);
+            if (st_bar) lv_bar_set_value(st_bar, job_pct, LV_ANIM_OFF);
+        }
+        if (!job_quiet) return;
+    }
     if (deferred) { void (*f)(void) = deferred; deferred = 0; f(); held = wup_buttons(); return; }
     if (wup_alert_shown()) {                       /* an alert: the buttons are its own */
         if (pressed & (WUP_A | WUP_B | WUP_LEFT | WUP_RIGHT)) sound_click();

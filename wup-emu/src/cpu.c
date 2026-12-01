@@ -951,8 +951,17 @@ static void pcs_record(uint32_t pc) {
         if (!pcs_cnt[h]) { pcs_pc[h] = k; pcs_cnt[h] = 1; return; }
     }
 }
+/* PCSAMPLE=1: the 25 hottest 64-byte spots of the whole run on stderr; PCSAMPLE=FROM-TO (emulated ms): only that
+   window, and with PCSAMPLE_FILE=f every spot ("pc count" lines) into f, for a profile by function */
+static double pcs_from = -1, pcs_to = 1e18;
 void cpu_pcsample_dump(void) {
     if (pcsample <= 0) return;
+    const char *fn = getenv("PCSAMPLE_FILE");
+    if (fn) {
+        FILE *f = fopen(fn, "w");
+        if (f) { for (int i = 0; i < PCS_N; i++) if (pcs_cnt[i]) fprintf(f, "%08x %u\n", pcs_pc[i], pcs_cnt[i]); fclose(f); }
+        return;
+    }
     for (int t = 0; t < 25; t++) {
         int best = -1;
         for (int i = 0; i < PCS_N; i++) if (pcs_cnt[i] && (best < 0 || pcs_cnt[i] > pcs_cnt[best])) best = i;
@@ -968,7 +977,10 @@ int cpu_run(CPU *c, int n) {
     static uint32_t tracepc = 1;
     if (tracepc == 1) tracepc = getenv("TRACEPC") ? strtoul(getenv("TRACEPC"), NULL, 16) : 0xffffffff;
     if (hle_n < 0) hle_n = hle_nstubs();
-    if (pcsample < 0) pcsample = getenv("PCSAMPLE") != NULL;
+    if (pcsample < 0) {
+        pcsample = getenv("PCSAMPLE") != NULL;
+        if (pcsample && strchr(getenv("PCSAMPLE"), '-')) sscanf(getenv("PCSAMPLE"), "%lf-%lf", &pcs_from, &pcs_to);
+    }
     if (ct_lo == 1) { ct_lo = 0; if (getenv("CALLTRACE")) sscanf(getenv("CALLTRACE"), "%x-%x", &ct_lo, &ct_hi); }
     if (dbg < 0) dbg = getenv("DRC_DEBUG") != NULL || cpu_break_addr != 0xffffffff;
     while (done < n) {
@@ -984,7 +996,10 @@ int cpu_run(CPU *c, int n) {
         if (c->halted) { c->cycles += n - done; return n; }
 
         uint32_t pc = c->r[15];
-        if (pcsample && !(++pcs_n & 1023)) pcs_record(pc);
+        if (pcsample && !(++pcs_n & 1023)) {
+            extern uint64_t emu_total_cycles; double ms = emu_total_cycles / 108000.0;
+            if (ms >= pcs_from && ms < pcs_to) pcs_record(pc);
+        }
         if (pc == cpu_break_addr) {
             fprintf(stderr, "[cpu] breakpoint %08x hit at cycle %llu\n", pc, (unsigned long long)c->cycles + done);
             cpu_dump(c); cpu_trace_dump();

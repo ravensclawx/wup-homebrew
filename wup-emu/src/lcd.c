@@ -21,6 +21,15 @@ static void lcd_write(void *ctx, uint32_t off, uint32_t val, int size) {
     case 0x100: pal_idx = val & 0xff; return;
     case 0x104: palette[pal_idx & 0xff] = val; pal_idx = (pal_idx + 1) & 0xff; return;
     }
+    if (off == 0x74 && val != lcd_stub.regs[0x74 / 4]) {      /* FRAMES=FROM-TO (emulated ms): new frames shown then */
+        static int on = -1; static double from, to; static unsigned n; static int told;
+        if (on < 0) { on = getenv("FRAMES") && sscanf(getenv("FRAMES"), "%lf-%lf", &from, &to) == 2; }
+        if (on) {
+            extern uint64_t emu_total_cycles; double ms = emu_total_cycles / 108000.0;
+            if (ms >= from && ms < to) n++;
+            else if (ms >= to && !told) { told = 1; fprintf(stderr, "[frames] %u in %.0f ms: %.1f a second\n", n, to - from, n * 1000.0 / (to - from)); }
+        }
+    }
     lcd_stub.regs[off / 4] = val;
 }
 

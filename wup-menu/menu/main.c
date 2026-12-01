@@ -145,8 +145,8 @@ static void autojoin_step(void) {
         if (++aj_ticks % 100) return;
         if (wifi_associated(&aj_net)) { wup_net_dhcp(); aj_state = 3; aj_ticks = 0; wdbg("autojoin associated", 0); }
         else if (aj_ticks > 3000) {
-            aj_state = 0; wdbg("autojoin gave up", 0);
-            static char t[56]; snprintf(t, sizeof t, "Couldn't Join \"%s\"", M.cfg.ssid); wup_notice(t, 0);
+            aj_state = 0; wdbg("autojoin gave up", 0);   /* (quietly: the status bar shows no Wi-Fi; away from home
+                                                                this came at every start) */
         }
         return;
     case 3:
@@ -212,12 +212,12 @@ static void slug(char *o, const char *name) {
 }
 const char *menu_install_received(int run) {
     wup_hdr_t w; char s[32], path[96];
-    if (fs_read(WUPLINK_STREAM_PATH, 0, &w, WUP_HDR_V2) != WUP_HDR_V2 || w.magic != WUP_MAGIC) { fs_remove(WUPLINK_STREAM_PATH); return "This is not a GamePad app"; }
+    if (fs_read(WUPLINK_STREAM_PATH, 0, &w, WUP_HDR_V2) != WUP_HDR_V2 || w.magic != WUP_MAGIC) { fs_remove(WUPLINK_STREAM_PATH); return "This isn't a GamePad app."; }
     w.name[31] = 0; slug(s, w.name);
     snprintf(path, sizeof path, "/apps/%s", s); lfs_mkdir(&fs_lfs, path);
     snprintf(path, sizeof path, "/apps/%s/%s.wup", s, s);
     fs_remove(path);
-    if (lfs_rename(&fs_lfs, WUPLINK_STREAM_PATH, path)) { fs_remove(WUPLINK_STREAM_PATH); return "The app could not be stored on the GamePad"; }
+    if (lfs_rename(&fs_lfs, WUPLINK_STREAM_PATH, path)) { fs_remove(WUPLINK_STREAM_PATH); return "The app couldn't be stored on the GamePad."; }
     apps_scan();
     return run ? menu_start(path) : 0;
 }
@@ -283,11 +283,12 @@ int main(void) {
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
     ui_start(resumed ? (int)pb->menu_sel : 0, resumed ? pb->flags : 0);
+    if (!resumed) sound_chime();                       /* the pad has just started: the chime (not after an app) */
     if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the
                                                           pad uses: moved this start, libwup/src/fs.c) */
         wup_alert("Apps Moved to a Safe Place",
-                  "An earlier version kept apps where the GamePad's own screens are stored. If Quick Start or the GamePad's own "
-                  "screens don't work, change the Wii U's language in System Settings, then change it back.", "OK", NULL, NULL, 0);
+                  "An earlier version kept apps where the GamePad's own screens are stored. If Quick Start or the GamePad's "
+                  "screens don't work, visit github.com/ravensclawx/wup-homebrew.", "OK", NULL, NULL, 0);
     while (!leaving) {
         wup_lvgl_run(10);
         autojoin_step();

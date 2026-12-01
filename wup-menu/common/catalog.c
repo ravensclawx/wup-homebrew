@@ -18,11 +18,11 @@ void (*catalog_idle)(void);
 static wup_https_opts opts(void) { wup_https_opts o = { 0 }; o.idle = catalog_idle; return o; }
 
 static const char *const why[] = {
-    "Not connected to Wi-Fi", "The time isn't set yet", "The catalog can't be reached", "The connection isn't secure",
-    "The catalog can't be read", "The download is damaged", "Not enough storage", "The files could not be written",
-    "Not enough memory",
+    "Not connected to Wi-Fi.", "The time isn't set yet.", "The catalog can't be reached.", "The connection isn't secure.",
+    "The catalog can't be read.", "The download is damaged.", "Not enough storage.", "The files couldn't be written.",
+    "Not enough memory.",
 };
-const char *catalog_why(int e) { return e >= CATALOG_ENOWIFI && e <= CATALOG_ENOMEM ? why[e - CATALOG_ENOWIFI] : "Something went wrong"; }
+const char *catalog_why(int e) { return e >= CATALOG_ENOWIFI && e <= CATALOG_ENOMEM ? why[e - CATALOG_ENOWIFI] : "Something went wrong."; }
 static int from_https(int r) {
     return r == WUP_HTTPS_ENOTIME ? CATALOG_ENOTIME : r == WUP_HTTPS_ETLS ? CATALOG_ETLS : r == WUP_HTTPS_ENOMEM ? CATALOG_ENOMEM
          : r >= 0 || r == WUP_HTTPS_EHTTP ? CATALOG_EFORMAT : CATALOG_ENET;

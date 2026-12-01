@@ -12,5 +12,6 @@ void sys_power(power_t *p) {
     int lv = uic_query(0x10);
     p->level = lv;
     p->percent = lv >= 0 && lv <= 6 ? (lv * 100 + 3) / 6 : -1;
-    if (p->charging && lv == 0) p->percent = -1;         /* the UIC reports level 0 while charging (seen) */
+    if (lv == 0 && p->charging) p->percent = -1;          /* the UIC reports level 0 while charging (seen) ... */
+    else if (lv == 0 && p->ac) p->percent = 100;          /* ... and on power once charged: full, not empty (2026-11-30) */
 }

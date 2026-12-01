@@ -309,6 +309,7 @@ int wup_battery(int *charging) {
     if (charging) *charging = chg;
     int lv = uic_query(0x10);
     if (lv < 0 || lv > 6 || (chg && lv == 0)) return -1;               /* (level 0 while charging: unknown) */
+    if (lv == 0 && (REPORT[4] & 1)) return 100;                        /* (level 0 on power once charged: full) */
     return (lv * 100 + 3) / 6;
 }
 int wup_wifi_rssi(void) {

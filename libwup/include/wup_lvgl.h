@@ -26,6 +26,12 @@ lv_display_t *wup_lvgl_init(void);
    smoothed mask, so the corners show whatever is behind it (a white row, the blue selected one). LVGL's own image
    radius is drawn by GPUs only; this works in software */
 void wup_round_icon(lv_obj_t *image);
+/* the same corners made once, in the icon's own alpha: an image source to give lv_image_set_src (free with
+   wup_icon_free). Much faster to draw, a list of them scrolls smoothly. From WUP_ICON x WUP_ICON RGB565 pixels, or from
+   any image LVGL can open ("A:/path/icon.png"), centred and laid over the colour bg (0xRRGGBB) */
+const void *wup_icon_rounded(const uint16_t *rgb565);
+const void *wup_icon_rounded_src(const void *src, uint32_t bg);
+void wup_icon_free(const void *icon);
 void wup_lvgl_run(int ms);                 /* draw and handle input for about ms milliseconds (the system runs too) */
 int wup_lvgl_hold(int on);                 /* 1: stop writing screen 1 (it is the staged-app image being filled); 0: resume */
 lv_indev_t *wup_lvgl_touch(void);

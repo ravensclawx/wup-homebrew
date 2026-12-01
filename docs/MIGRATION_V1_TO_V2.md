@@ -106,3 +106,29 @@ NetFS-specific decisions:
 - **`wupbuild.py` LIB**: both `nfc.c` (upstream) and `netfs.c` (fork).
 - Flash migration copies the whole littlefs tree — `/config/netfs` and
   menu settings survive a misplaced-filesystem move.
+
+## Upstream v2.3.4 merge (integration branch `integration/raven-v2.3.4`)
+
+Fork version: **2.3.4-netfs.1**. Upstream changes integrated: LVGL
+performance work (app icons made once via `wup_icon_rounded` and cached
+by path instead of re-decoded on every home rebuild; smoother lists and
+spinners), littlefs `LFS_THREADSAFE`, HTTPS breakage logging, alert
+OK-click fix, no low-battery alert while an app runs, chime, blue "U"
+icon, installer updates. WUPK ABI unchanged (still v8 — upstream added
+no new table entries past v7).
+
+NetFS-specific decisions:
+
+- **`ui.c` home screen**: upstream's `const void *icon[]` + `icon_of[]`
+  path-keyed cache adopted for local apps; the same scheme extended to
+  network apps (`nicon[]`/`nicon_of[]`, keyed by the `/.nic_<slug>`
+  icon path). Icons are now decoded once per app — this also fixes the
+  menu lag seen while the Network Storage section loaded its icons on
+  every rebuild. A missing network icon is probed once per listing, not
+  retried every repaint; a landed probe invalidates its slot.
+- **`alert.c`**: took upstream's key-leak fix verbatim (equivalent to
+  the fork's earlier one).
+- All other NetFS-v2 features unchanged: `/net` dispatch, network
+  storage settings/browser, remote app launch/staging/deletion, NetFS
+  cleanup before lwIP shutdown, Wi-Fi country (WUPK v8), fork release
+  URLs.

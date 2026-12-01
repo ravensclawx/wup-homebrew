@@ -8,7 +8,7 @@
 
 #define WUPK_PTR     0x00000080u
 #define WUPK_MAGIC   0x4b505557u                 /* "WUPK" */
-#define WUPK_VERSION 7
+#define WUPK_VERSION 8
 
 /* a tag the NFC reader found (version 6): as the controller reports it (NCI RF_INTF_ACTIVATED_NTF) */
 typedef struct {
@@ -118,6 +118,11 @@ typedef struct wupk {
        this version the kernel sends multi-byte uic() commands with the power chip's pauses; before it, they put the
        chip out of step (no buttons) */
     void (*home_led)(int level);                 /* 0 off .. 255 */
+    /* (fork) version 8: appended after upstream's version 7 so the table only ever grows at its end.
+       Apps built against an upstream kernel (version <= 7) never reach it; ours check version >= 8. */
+    int (*wifi_country)(const char *cc);          /* the regulatory country for the next radio bring-up (2 letters,
+                                                    e.g. "DE"); it matters at WLC_UP, so a change applies from the
+                                                    next bring-up. Default "DE" (the v1 menu's proven domain) */
 } wupk_t;
 
 #define WUPK (*(const wupk_t *const *)WUPK_PTR)

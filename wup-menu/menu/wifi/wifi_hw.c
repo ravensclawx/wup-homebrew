@@ -1,7 +1,7 @@
 /* wifi_hw: the GamePad's Broadcom BCM4319 radio, through the kernel's driver (libwup include/wupk.h). Its start
  * (wifi_up) loads the radio's firmware from Nintendo's bank already patched (the WPA2 OUI, the key rotation), sets the
- * country (US: 5 GHz channels 36-165), legacy rates and power saving off, and brings the interface up; it also wakes a
- * radio Nintendo's standby left asleep. The menu's scan is Broadcom's ioctls, through the kernel. */
+ * country, legacy rates and power saving off, and brings the interface up; it also wakes a radio Nintendo's standby
+ * left asleep. The menu's scan is Broadcom's ioctls, through the kernel. */
 #include "wifi_hw.h"
 #include "wupk.h"
 void (*wifi_wait)(int ms);
@@ -18,6 +18,9 @@ int wifi_bringup(void) {
     int r = WUPK->wifi_up();
     if (!r) radio_ok = 1;
     return r;
+}
+int wifi_set_country(const char *cc) {                 /* the kernel's next bring-up (fork ABI version 8) */
+    return WUPK->version >= 8 ? WUPK->wifi_country(cc) : -1;
 }
 /* Scanning. A network's entry in the results (bss_info and its IEs) is 100-500 bytes. 2.0 to 2.2.0 asked for 8 KB,
    which the kernel then refused (-100) before the radio saw it, so the list was always empty (#30, #20); 2.2.1 asked

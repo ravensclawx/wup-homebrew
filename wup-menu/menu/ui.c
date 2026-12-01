@@ -1,6 +1,7 @@
 /* The Homebrew Menu's screens, with LVGL's stock widgets and theme. Every screen is a function that builds it from
  * the current state; the screens in use are a stack (B goes back). Work that takes time (scanning, joining,
  * installing) never runs inside an LVGL event: the event defers it to ui_step(), in the menu's main loop. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #include "wup_hw.h"
 #include "wupfmt.h"
 #include "ftpd.h"
+#include "netshare.h"
 #include "catalog.h"
 #include "release.h"
 #include "version.h"
@@ -326,7 +328,7 @@ static const char *net_label(void) {
 /* ---- Wi-Fi */
 #define MAXN 16
 static wifi_net nets[MAXN];
-static int nnets = -1, net_pick;                   /* -1: not searched yet, -2: no Wi-Fi. net_pick -1: other */
+static int nnets = -1, net_pick;                 /* -1: not searched yet, -2: no Wi-Fi. net_pick -1: other */
 static wifi_net other;                             /* a network joined by its name: one that hides it */
 static const char *fail_why;                       /* how the last try to join went wrong: said in an alert */
 static void spinner(lv_obj_t *parent);
@@ -440,6 +442,11 @@ static void other_name(void) {
     ask_text(t, "Password", 8, 63, 1, other_pass);
 }
 static void on_other(lv_event_t *e) { (void)e; net_pick = -1; ask_text("Enter the network's name", "Network Name", 1, 32, 0, other_name); }
+static void on_country(lv_event_t *e) {               /* the radio's regulatory domain: DE or US (next bring-up) */
+    (void)e;
+    if (!strcmp(M.cfg.country, "US")) memcpy(M.cfg.country, "DE", 3); else memcpy(M.cfg.country, "US", 3);
+    wifi_set_country(M.cfg.country); menu_save(); show();
+}
 /* a plain spinner: a quarter of a ring turning at one even speed (LVGL's own also grows and shrinks its arc) */
 static void spin(void *o, int32_t v) { lv_arc_set_rotation(o, v); }
 static void spinner(lv_obj_t *parent) {
@@ -477,13 +484,18 @@ static void wifi_screen(lv_obj_t *scr) {
     if (M.ip[0] && !listed) row(l, LV_SYMBOL_OK, M.cfg.ssid, NULL, on_joined, NULL);               /* (joined, and hiding its name) */
     lv_obj_t *o = row(l, LV_SYMBOL_WIFI, "Other\xE2\x80\xA6", NULL, on_other, NULL);
     lv_obj_set_style_opa(lv_obj_get_child(o, 0), LV_OPA_TRANSP, 0);                              /* (no symbol; its name in line with the others) */
-    note(l, nnets ? "The GamePad joins 5 GHz networks." : "No networks found. The GamePad uses 5 GHz Wi-Fi only.");
+    row(l, NULL, "Country", M.cfg.country, on_country, NULL);
+    if (nnets) note(l, "The GamePad joins 5 GHz networks.");
+    else note(l, "No networks found. 5 GHz Wi-Fi only.");
 }
 
 /* ---- Settings */
 static void file_sharing_screen(lv_obj_t *scr);
 static void network_screen(lv_obj_t *scr);
 static void system_screen(lv_obj_t *scr);
+static void netfs_screen(lv_obj_t *scr);
+static void browse_screen(lv_obj_t *scr);
+static void test_screen(lv_obj_t *scr);
 static void on_update(lv_event_t *e);
 static void on_open(lv_event_t *e) { push((screen_fn)lv_event_get_user_data(e)); }
 static void on_wifi(lv_event_t *e) { (void)e; nnets = -1; push(wifi_screen); }
@@ -521,6 +533,9 @@ static void network_screen(lv_obj_t *scr) {
     note(l, "The network the GamePad joins for file sharing, the Netloader and apps.");
     row(l, LV_SYMBOL_DIRECTORY, "File Sharing", M.cfg.share_off ? "Off" : "On", on_open, file_sharing_screen);
     note(l, "Copy apps and files between a computer and the GamePad.");
+    { netfs_cfg_t *c = menu_netfs(); char v[32]; snprintf(v, sizeof v, "%s%s", c->on ? "On" : "Off", c->ip[0] ? "" : " — no server");
+      row(l, LV_SYMBOL_SD_CARD, "Network Storage", v, on_open, netfs_screen); }
+    note(l, "A folder on a computer, read by apps at /net.");
 }
 static void file_sharing_screen(lv_obj_t *scr) {
     char f[160];
@@ -533,6 +548,170 @@ static void file_sharing_screen(lv_obj_t *scr) {
     row(l, NULL, "Login", M.share_auth ? "Password" : "Anyone", on_login, NULL);
     if (M.share_auth) row(l, NULL, "Password", M.share_pass_set ? "Set" : "Not Set", on_share_pw, NULL);
     note(l, M.share_auth ? "Sign in with the user name \"pad\" and this password." : "Anyone on your network can connect without a password.");
+}
+
+/* ---- Network Storage (/net): a folder on a computer, read by apps through libwup's VFS */
+static int ip_ok(const char *s) {                        /* dotted quad, four 0-255 numbers */
+    int parts = 0, v = -1;
+    for (const char *p = s; ; p++) {
+        if (*p >= '0' && *p <= '9') { if (v < 0) v = 0; v = v * 10 + *p - '0'; if (v > 255) return 0; }
+        else if (*p == '.') { if (v < 0 || parts == 3) return 0; parts++; v = -1; }
+        else if (!*p) return v >= 0 && parts == 3;
+        else return 0;
+    }
+}
+static void nfs_save_show(void) { menu_netfs_save(); show(); }
+static void on_nfs_on(lv_event_t *e) { (void)e; netfs_cfg_t *c = menu_netfs(); c->on = !c->on; nfs_save_show(); }
+static void nfs_ip_done(void) {
+    netfs_cfg_t *c = menu_netfs();
+    if (!ip_ok(kb_text)) { wup_alert("Not an IP Address", "Like 192.168.1.10", "OK", NULL, NULL, 0); return; }
+    snprintf(c->ip, sizeof c->ip, "%s", kb_text); nfs_save_show();
+}
+static void on_nfs_ip(lv_event_t *e) { (void)e; ask_text("Server Address", "192.168.1.10", 7, 15, 0, nfs_ip_done); }
+static void nfs_port_done(void) {
+    netfs_cfg_t *c = menu_netfs();
+    char *end = 0; long p = kb_text[0] ? strtol(kb_text, &end, 10) : 0;
+    if (!end || *end || p < 1 || p > 65535) { wup_alert("Not a Port", "A number from 1 to 65535", "OK", NULL, NULL, 0); return; }
+    c->port = (uint16_t)p; nfs_save_show();
+}
+static void on_nfs_port(lv_event_t *e) { (void)e; ask_text("Server Port", "8734", 1, 5, 0, nfs_port_done); }
+static void nfs_token_done(void) {
+    netfs_cfg_t *c = menu_netfs();
+    int n = (int)strlen(kb_text);
+    if (n > NETFS_TOKEN_LEN) n = NETFS_TOKEN_LEN;
+    memcpy(c->token, kb_text, (size_t)n); c->token_len = (uint8_t)n; c->token[n] = 0; nfs_save_show();
+}
+static void on_nfs_token(lv_event_t *e) { (void)e; ask_text("Access Token", "Empty for none", 0, NETFS_TOKEN_LEN, 1, nfs_token_done); }
+static void on_nfs_cache(lv_event_t *e) {
+    (void)e; netfs_cfg_t *c = menu_netfs();
+    static const uint8_t v[] = { 255, 0, 64, 16, 8 };   /* off, 32 (default), 64, 16, 8 KB */
+    int i = 0; while (i < 5 && c->cache_kb != v[i]) i++;
+    c->cache_kb = v[(i + 1) % 5]; nfs_save_show();
+}
+static const char *cache_label(uint8_t k) { return k == 255 ? "Off" : !k ? "32 KB" : k == 64 ? "64 KB" : k == 16 ? "16 KB" : "8 KB"; }
+static const char *ns_err(int e) {
+    switch (e) {
+    case ENETUNREACH: return "No Wi-Fi connection";
+    case ECONNREFUSED: return "Nothing answers on that address";
+    case ETIMEDOUT: return "The server did not answer";
+    case EACCES: case EPERM: return "Wrong access token";
+    case ENOENT: return "Nothing at that path";
+    case ENOTDIR: return "Not a folder";
+    case EINVAL: return "Bad server address";
+    case NS_ERR_OLDAPP: return "It was built for the old menu. Look for a newer one.";
+    case EFBIG: return "The app is too big to run this way";
+    case ENOTSUP: return "This app can't run from the network";
+    case ECANCELED: return "Cancelled";
+    default: return "The connection failed";
+    }
+}
+static void on_nfs_test(lv_event_t *e) {
+    (void)e; netfs_cfg_t *c = menu_netfs();
+    if (!c->on || !c->ip[0]) { wup_alert("Network Storage Is Off", "Turn it on and set a server address first", "OK", NULL, NULL, 0); return; }
+    ns_begin_test(c); push(test_screen);
+}
+static void browse_go(const char *path);
+static void on_nfs_browse(lv_event_t *e) {
+    (void)e; netfs_cfg_t *c = menu_netfs();
+    if (!c->on || !c->ip[0]) { wup_alert("Network Storage Is Off", "Turn it on and set a server address first", "OK", NULL, NULL, 0); return; }
+    browse_go("/"); push(browse_screen);
+}
+static void netfs_screen(lv_obj_t *scr) {
+    char v[80];
+    lv_obj_t *l = page(scr, "Network Storage", "B Back    A Select");
+    netfs_cfg_t *c = menu_netfs();
+    sw_row(l, "Network Storage", c->on, on_nfs_on);
+    snprintf(v, sizeof v, "%s", c->ip[0] ? c->ip : "—");
+    row(l, NULL, "Server", v, on_nfs_ip, NULL);
+    snprintf(v, sizeof v, "%u", c->port ? c->port : NETFS_PORT_DEF);
+    row(l, NULL, "Port", v, on_nfs_port, NULL);
+    row(l, NULL, "Access Token", c->token_len ? "Set" : "None", on_nfs_token, NULL);
+    row(l, NULL, "Read Cache", cache_label(c->cache_kb), on_nfs_cache, NULL);
+    if (!M.ip[0]) note(l, "Join a Wi-Fi network in Network > Wi-Fi first.");
+    else {
+        row(l, LV_SYMBOL_DOWNLOAD, "Test Connection", NULL, on_nfs_test, NULL);
+        row(l, LV_SYMBOL_DIRECTORY, "Browse Files", NULL, on_nfs_browse, NULL);
+        note(l, "Apps see the server's folder at /net. A computer runs tools/netfs-server to share one.");
+    }
+}
+/* the test: a busy screen while the server answers; ui_step reports the outcome */
+static void test_screen(lv_obj_t *scr) { busy(page(scr, "Network Storage", "B Back"), "Testing\xE2\x80\xA6", "", NULL, NULL); }
+static void test_done(void) {
+    if (stack[depth] != test_screen) return;
+    int r = ns_result();
+    pop();
+    if (!r) wup_notice("Connected", 1);
+    else { static char t[128]; snprintf(t, sizeof t, "%s", ns_err(r)); wup_alert("Can't Reach the Server", t, "OK", NULL, NULL, 0); }
+}
+/* browsing: br_path is the server-side folder; entries come from netshare.c */
+static void size_str(char *out, int n, uint64_t b) {   /* picolibc's printf has no %f: tenths by hand */
+    static const struct { uint64_t unit; const char *u; } u[] = {
+        { 1ull << 30, "GB" }, { 1ull << 20, "MB" }, { 1ull << 10, "KB" } };
+    for (int i = 0; i < 3; i++)
+        if (b >= u[i].unit) {
+            uint64_t t = b * 10 / u[i].unit;
+            snprintf(out, (size_t)n, "%llu.%llu %s", (unsigned long long)(t / 10), (unsigned long long)(t % 10), u[i].u);
+            return;
+        }
+    snprintf(out, (size_t)n, "%llu B", (unsigned long long)b);
+}
+static int ends_wup(const char *n) { int l = (int)strlen(n); return l > 4 && !strcmp(n + l - 4, ".wup"); }
+static char br_path[320] = "/";
+static void browse_go(const char *path) {
+    snprintf(br_path, sizeof br_path, "%s", path);
+    ns_begin_browse(menu_netfs(), br_path);
+}
+static void br_open(const char *name) {           /* a directory row: go deeper */
+    size_t n = strlen(br_path);
+    snprintf(br_path, sizeof br_path, "%s%s%s", br_path, n > 1 ? "/" : "", name);
+    ns_begin_browse(menu_netfs(), br_path);
+    push(browse_screen);
+}
+static void br_up(void) {                          /* "..": the parent folder */
+    char *s = br_path + strlen(br_path);
+    while (s > br_path + 1 && *--s != '/') ;
+    if (*s == '/') *s = 0; else br_path[1] = 0;
+    ns_begin_browse(menu_netfs(), br_path);
+}
+static void br_file(const char *name, uint64_t size) {
+    static char t[320];
+    snprintf(t, sizeof t, "%s — %llu bytes", name, (unsigned long long)size);
+    wup_alert("File", t, "OK", NULL, NULL, 0);
+}
+static void on_br_dir(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); int n; const ns_ent_t *es = ns_entries(&n); if (i < n) br_open(es[i].name); }
+static void on_br_file(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); int n; const ns_ent_t *es = ns_entries(&n); if (i < n) br_file(es[i].name, es[i].size); }
+static void on_br_up(lv_event_t *e) { (void)e; br_up(); show(); }
+static void on_nfs_browse_retry(lv_event_t *e) { (void)e; browse_go(br_path); show(); }
+static void browse_screen(lv_obj_t *scr) {
+    lv_obj_t *l = page(scr, "Network Storage", "B Back    A Open");
+    if (ns_state() == NS_WORK) { busy(l, "Reading\xE2\x80\xA6", "", NULL, NULL); return; }
+    if (ns_state() == NS_FAIL) {
+        lv_obj_t *t = lv_label_create(l); lv_label_set_text(t, ns_err(ns_result())); lv_obj_set_style_text_font(t, &inter_20, 0);
+        row(l, LV_SYMBOL_REFRESH, "Try Again", NULL, on_nfs_browse_retry, NULL);
+        return;
+    }
+    if (strcmp(br_path, "/")) row(l, LV_SYMBOL_LEFT, "..", NULL, on_br_up, NULL);
+    int n = 0; const ns_ent_t *es = ns_entries(&n);
+    if (!n) { note(l, "Empty folder"); return; }
+    /* homebrew on the share (.wup) apart from the other files */
+    int wups = 0;
+    for (int i = 0; i < n; i++) if (!es[i].is_dir && ends_wup(es[i].name)) wups++;
+    for (int pass = wups ? 0 : 1; pass < 2; pass++) {
+        if (wups && (pass == 0 ? !wups : n == wups)) continue;
+        if (wups) note(l, pass ? "Files and Folders" : "Apps");
+        for (int i = 0; i < n; i++) {
+            int wup = !es[i].is_dir && ends_wup(es[i].name);
+            if ((pass == 0) != wup) continue;
+            char val[24];
+            if (es[i].is_dir) { val[0] = 0; row(l, LV_SYMBOL_DIRECTORY, es[i].name, NULL, on_br_dir, (void *)(uintptr_t)i); }
+            else {
+                size_str(val, sizeof val, es[i].size);
+                row(l, wup ? LV_SYMBOL_UPLOAD : LV_SYMBOL_FILE, es[i].name, val, on_br_file, (void *)(uintptr_t)i);
+            }
+        }
+    }
+    if (ns_truncated()) note(l, "First 64 entries shown");
+    note(l, br_path);
 }
 static void zone_screen(lv_obj_t *scr);
 static void date_time_screen(lv_obj_t *scr);
@@ -830,23 +1009,128 @@ static void store_screen(lv_obj_t *scr) {
 }
 static void store_open(void) { seen(WUP_HO_UPD_APPS); st_loaded = 0; push(store_screen); }
 
-/* ---- home: the installed apps */
+/* ---- network apps: the .wup files on the share's root, listed after the installed ones ---- */
+#define HN_MAX 24                                  /* network apps listed at once (the share's root, .wup only) */
+static ns_ent_t hn_apps[HN_MAX];
+static int hn_count;
+static int hn_scan, hn_ever;                    /* hn_scan: a browse of "/" is collecting them; hn_ever: the first scan ran */
+static char hn_ver[HN_MAX][16];                 /* each network app's version, from a header probe ("" until it lands) */
+static int hn_pi, hn_pw, hn_wait, hn_changed;   /* the probe queue: hn_pi next to ask, hn_pw in flight, hn_wait result pending */
+#define NICON_NET 8                                /* network app icons kept in memory, made once like the local ones */
+static const void *nicon[NICON_NET];               /* keyed by their /.nic_<slug> path (nicon_of) */
+static char nicon_of[NICON_NET][80];
+static void sep(lv_obj_t *list, const char *text) {   /* a section's name between the local apps and the network's */
+    lv_obj_t *h = lv_label_create(list);
+    lv_label_set_text(h, text);
+    lv_obj_set_style_text_font(h, &inter_20, 0);
+    lv_obj_set_style_pad_hor(h, 16, 0); lv_obj_set_style_pad_top(h, 16, 0); lv_obj_set_style_pad_bottom(h, 2, 0);
+}
+static void net_scan(void) {
+    netfs_cfg_t *c = menu_netfs();
+    if (!c->on || !c->ip[0] || !M.ip[0]) return;
+    hn_scan = 1;
+    ns_begin_browse(c, "/");
+}
+static void net_scan_done(void) {                 /* the "/" listing is in: keep its .wup files */
+    int n = 0; const ns_ent_t *es = ns_entries(&n);
+    int m = 0;
+    for (int i = 0; i < n && m < HN_MAX; i++)
+        if (!es[i].is_dir && ends_wup(es[i].name)) hn_apps[m++] = es[i];
+    hn_count = m;
+    memset(hn_ver, 0, sizeof hn_ver);
+    hn_pi = hn_pw = hn_wait = hn_changed = 0;
+    if (!depth) show();
+}
+/* a network app's icon, kept in littlefs once probed: "/.nic_<slug>" (root always exists) */
+static void nic_path(const char *name, char *out, int n) {
+    int i = 1; out[0] = '/';
+    for (const char *s = name; *s && *s != '.' && i < n - 9; s++)
+        out[i++] = (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_' ? *s : '_';
+    memcpy(out + i, ".icon", 6);
+}
+/* the header probes, one app at a time and only on the home screen (they share the one TCP link) */
+static void hn_probe_pump(void) {
+    if (hn_wait) {
+        if (ns_state() == NS_WORK && ns_op() == 4) return;      /* still on the wire */
+        int j = hn_pw; hn_pw = -1; hn_wait = 0;
+        if (ns_state() == NS_DONE && ns_op() == 4 && j >= 0 && j < hn_count) {
+            snprintf(hn_ver[j], sizeof hn_ver[j], "%s", ns_probe_version());
+            int il = 0; const uint8_t *ip = ns_probe_icon(&il);
+            if (ip && il == WUP_ICON * WUP_ICON * 2) {                     /* the raw icon: drawn like a local one */
+                char p[80]; nic_path(hn_apps[j].name, p, sizeof p);
+                if (fs_write(p, ip, il) == il) {
+                    if (j < NICON_NET) { wup_icon_free(nicon[j]); nicon[j] = 0; nicon_of[j][0] = 0; }
+                    hn_changed = 1;
+                }
+            }
+            if (hn_ver[j][0]) hn_changed = 1;
+            if (hn_changed && !depth) { hn_changed = 0; show(); }   /* each landed probe repaints the row it filled */
+        }
+    }
+    if (depth || hn_pi >= hn_count) {
+        if (!hn_wait && hn_changed && !depth) { hn_changed = 0; show(); }
+        return;
+    }
+    if (ns_state() == NS_WORK) return;                        /* another op owns the link */
+    int j = hn_pi++;
+    char r[320]; snprintf(r, sizeof r, "/%s", hn_apps[j].name);
+    if (ns_begin_probe(menu_netfs(), r) == NS_WORK) { hn_pw = j; hn_wait = 1; }
+}
+/* a network app: its code streams into the stage (the framebuffer: frozen while it fills), then the loader runs it */
+static char f_remote[320];
+static int f_sel;
+static void fetch_screen(lv_obj_t *scr), fetch_go(void);
+static void on_netapp(lv_event_t *e) {
+    (void)e;
+    int j = home_sel - apps_count;
+    if (j < 0 || j >= hn_count) return;
+    netfs_cfg_t *c = menu_netfs();
+    if (!c->on || !c->ip[0]) { wup_alert("Network Storage Is Off", "Turn it on and set a server address first", "OK", NULL, NULL, 0); return; }
+    snprintf(f_remote, sizeof f_remote, "/%s", hn_apps[j].name);
+    f_sel = j; hn_scan = 0;
+    push(fetch_screen);
+    defer(fetch_go);
+}
+static void fetch_go(void) {
+    wup_lvgl_hold(1);                              /* presents off: the stage IS the framebuffer */
+    memset((void *)WUP_HANDOFF_STAGE, 0, 854 * 480 * 2);   /* black while it fills, not the app's bytes as noise */
+    if (ns_begin_fetch(menu_netfs(), f_remote) != NS_WORK) {
+        wup_lvgl_hold(0); pop();
+        static char t[128]; snprintf(t, sizeof t, "%s", ns_err(ns_result()));
+        wup_alert("Couldn't Fetch the App", t, "OK", NULL, NULL, 0);
+    }
+}
+static void fetch_screen(lv_obj_t *scr) {
+    lv_obj_t *l = page(scr, "Network Storage", "B Back");
+    lv_obj_set_flex_align(l, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(l, 10, 0);
+    lv_obj_t *t = lv_label_create(l); lv_obj_set_style_text_font(t, &inter_24, 0); lv_label_set_text(t, "Fetching\xE2\x80\xA6");
+    lv_obj_t *s = lv_label_create(l); lv_obj_set_style_text_opa(s, LV_OPA_60, 0); lv_label_set_text(s, hn_apps[f_sel].name);
+}
+
+/* ---- home: the installed apps, then the share's */
 #define ICONS 12                                   /* icons kept in memory (12 KB each); apps after that show without */
-static const void *icon[ICONS];                    /* made once (wup_icon_rounded: the corners in the icon) and kept while
-                                                      the same app is in that place: home is built again often */
+static const void *icon[ICONS];                    /* made once (wup_icon_rounded) and kept while the same app is in that place */
 static char icon_of[ICONS][64];
 static void on_app(lv_event_t *e) {
     home_sel = (int)(intptr_t)lv_event_get_user_data(e);
+    if (home_sel >= apps_count) { on_netapp(e); return; }
     const char *err = menu_start(apps_list[home_sel].path);
     if (!err) for (int t = 0; t < 30; t += 10) wup_lvgl_run(10);      /* (the click heard before the menu goes) */
     if (err) { static char t[64]; snprintf(t, sizeof t, "\"%s\" Can't Be Opened", apps_list[home_sel].name); wup_alert(t, err, "OK", NULL, NULL, 0); }
 }
 static void on_focus(lv_event_t *e) { home_sel = (int)(intptr_t)lv_event_get_user_data(e); }
 static void home_screen(lv_obj_t *scr) {
-    lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "+ App Store    Y Netloader    X Settings    A Open" : "+ App Store    Y Netloader    X Settings");
+    int n = apps_count + hn_count;
+    lv_obj_t *l = page(scr, "Homebrew Menu", n ? "+ App Store    Y Netloader    X Settings    A Open    - Manage" : "+ App Store    Y Netloader    X Settings    - Manage");
     for (int i = 0; i < ICONS; i++) {              /* (an app gone, or another in its place: its icon made again) */
         const char *now = i < apps_count && apps_list[i].icon_off ? apps_list[i].path : "";
         if (icon[i] && strcmp(icon_of[i], now)) { wup_icon_free(icon[i]); icon[i] = 0; icon_of[i][0] = 0; }
+    }
+    for (int j = 0; j < NICON_NET; j++) {          /* (a network app gone or swapped: its icon made again) */
+        char now[80]; now[0] = 0;
+        if (j < hn_count) nic_path(hn_apps[j].name, now, sizeof now);
+        if (nicon_of[j][0] && strcmp(nicon_of[j], now)) { wup_icon_free(nicon[j]); nicon[j] = 0; nicon_of[j][0] = 0; }
     }
     for (int i = 0; i < apps_count; i++) {
         char t[140];
@@ -862,7 +1146,30 @@ static void home_screen(lv_obj_t *scr) {
         lv_obj_t *b = row(l, img ? img : LV_SYMBOL_FILE, t, a->version, on_app, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, on_focus, LV_EVENT_FOCUSED, (void *)(intptr_t)i);
     }
-    if (!apps_count) {                              /* an empty place for an app, and three words */
+    if (hn_count) {
+        sep(l, "Network Storage");
+        for (int j = 0; j < hn_count; j++) {
+            int i = apps_count + j;
+            char t[140], ip[80];
+            const void *img = NULL;
+            snprintf(t, sizeof t, "%s", hn_apps[j].name);
+            {   char *dot = strrchr(t, '.'); if (dot) *dot = 0; }      /* "x.wup" -> "x" */
+            if (j < NICON_NET) {
+                nic_path(hn_apps[j].name, ip, sizeof ip);
+                if (!nicon_of[j][0]) {                 /* not tried for this app yet: make it once (a missing icon is not retried every rebuild) */
+                    uint16_t *px = malloc(WUP_ICON * WUP_ICON * 2);
+                    if (px && fs_read(ip, 0, px, WUP_ICON * WUP_ICON * 2) == WUP_ICON * WUP_ICON * 2)
+                        nicon[j] = wup_icon_rounded(px);
+                    free(px);
+                    snprintf(nicon_of[j], sizeof nicon_of[j], "%s", ip);
+                }
+                img = nicon[j];
+            }
+            lv_obj_t *b = row(l, img ? img : LV_SYMBOL_DOWNLOAD, t, hn_ver[j], on_app, (void *)(intptr_t)i);
+            lv_obj_add_event_cb(b, on_focus, LV_EVENT_FOCUSED, (void *)(intptr_t)i);
+        }
+    }
+    if (!apps_count && !hn_count) {                /* an empty place for an app, and three words */
         lv_obj_set_flex_align(l, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(l, 24, 0);
         lv_obj_t *slot = lv_obj_create(l);
@@ -873,6 +1180,86 @@ static void home_screen(lv_obj_t *scr) {
         lv_obj_t *t = lv_label_create(l);
         lv_label_set_text(t, M.fs_ok ? "No Apps Installed" : "Storage Not Available"); lv_obj_set_style_text_font(t, &inter_24, 0);
     }
+}
+
+/* ---- an app's info: - on the home list. What it takes, then Send to Network Storage or Delete ---- */
+static int app_info_sel;
+static lv_obj_t *up_label;
+static void app_screen(lv_obj_t *scr), upload_screen(lv_obj_t *scr), netapp_screen(lv_obj_t *scr);
+static void app_del_done(void) {
+    if (apps_remove_all(app_info_sel)) { wup_alert("Couldn't Delete the App", NULL, "OK", NULL, NULL, 0); return; }
+    apps_scan();
+    if (home_sel >= apps_count) home_sel = apps_count - 1;
+    if (home_sel < 0) home_sel = 0;
+    focus_at[0] = home_sel;
+    if (stack[depth] == app_screen) pop();
+    wup_notice("App Deleted", 1);
+}
+static void on_app_del(lv_event_t *e) { (void)e; char t[96]; snprintf(t, sizeof t, "\"%s\" and its data are erased. This can't be undone.", apps_list[app_info_sel].name); wup_alert("Delete App", t, "Delete", "Cancel", app_del_done, 1); }
+static void on_app_send(lv_event_t *e) {
+    (void)e;
+    netfs_cfg_t *c = menu_netfs();
+    if (!c->on || !c->ip[0]) { wup_alert("Network Storage Is Off", "Turn it on and set a server address first", "OK", NULL, NULL, 0); return; }
+    const char *base = strrchr(apps_list[app_info_sel].path, '/'); base = base ? base + 1 : apps_list[app_info_sel].path;
+    char remote[360]; snprintf(remote, sizeof remote, "/%s", base);
+    if (ns_begin_upload(c, apps_list[app_info_sel].path, remote) == NS_WORK) { up_label = 0; push(upload_screen); }
+    else { static char t[128]; snprintf(t, sizeof t, "%s", ns_err(ns_result())); wup_alert("Couldn't Send the App", t, "OK", NULL, NULL, 0); }
+}
+/* a network app's info: - on the home list — version and size, then Delete (the share must be --read-write) */
+static int net_del_pending = -1;                 /* hn_apps index being deleted, -1 = none */
+static void netapp_del_go(void) {
+    int j = app_info_sel - apps_count;
+    if (j < 0 || j >= hn_count) return;
+    netfs_cfg_t *c = menu_netfs();
+    char r[320]; snprintf(r, sizeof r, "/%s", hn_apps[j].name);
+    if (ns_begin_delete(c, r) == NS_WORK) { net_del_pending = j; pop(); }
+    else { static char t[128]; snprintf(t, sizeof t, "%s", ns_err(ns_result())); wup_alert("Couldn't Delete the App", t, "OK", NULL, NULL, 0); }
+}
+static void on_netapp_del(lv_event_t *e) {
+    (void)e;
+    int j = app_info_sel - apps_count;
+    if (j < 0 || j >= hn_count) return;
+    char t[160]; snprintf(t, sizeof t, "\"%s\" is erased from the network storage. This can't be undone.", hn_apps[j].name);
+    wup_alert("Delete App", t, "Delete", "Cancel", netapp_del_go, 1);
+}
+static void netapp_screen(lv_obj_t *scr) {
+    int j = app_info_sel - apps_count;
+    if (j < 0 || j >= hn_count) { pop(); return; }
+    lv_obj_t *l = page(scr, hn_apps[j].name, "B Back    A Select");
+    char t[400], sz[24];
+    size_str(sz, sizeof sz, hn_apps[j].size);
+    snprintf(t, sizeof t, "%s · %s\n\nFrom the network share: it runs straight from there, using none of the GamePad's flash.",
+             hn_ver[j][0] ? hn_ver[j] : "?", sz);
+    note(l, t);
+    row(l, LV_SYMBOL_TRASH, "Delete App", NULL, on_netapp_del, NULL);
+}
+static void app_info(void) {
+    if (home_sel >= apps_count) {                  /* a network app: its own info screen */
+        int j = home_sel - apps_count;
+        if (j < 0 || j >= hn_count) return;
+        app_info_sel = home_sel; push(netapp_screen);
+        return;
+    }
+    if (apps_count) { app_info_sel = home_sel; push(app_screen); }
+}
+static void app_screen(lv_obj_t *scr) {
+    lv_obj_t *l = page(scr, apps_list[app_info_sel].name, "B Back    A Select");
+    char sz[24], pc[40] = "", t[256];
+    const app_entry_t *a = &apps_list[app_info_sel];
+    uint64_t bytes = apps_footprint(app_info_sel), total = (uint64_t)fs_size_kb() * 1024;
+    size_str(sz, sizeof sz, bytes);
+    if (total) { uint64_t pc10 = bytes * 1000 / total; snprintf(pc, sizeof pc, " — %llu.%llu%% of the GamePad's storage", (unsigned long long)(pc10 / 10), (unsigned long long)(pc10 % 10)); }
+    snprintf(t, sizeof t, "%s%s\n%s", a->version[0] ? a->version : " ", pc, sz);
+    note(l, t);
+    netfs_cfg_t *c = menu_netfs();
+    if (c->on && c->ip[0]) row(l, LV_SYMBOL_UPLOAD, "Send to Network Storage", NULL, on_app_send, NULL);
+    row(l, LV_SYMBOL_TRASH, "Delete App", NULL, on_app_del, NULL);
+}
+static void upload_screen(lv_obj_t *scr) {
+    lv_obj_t *l = page(scr, "Network Storage", "B Back");
+    lv_obj_t *sub = 0;
+    busy(l, "Sending\xE2\x80\xA6", "", &sub, NULL);
+    up_label = sub;
 }
 
 /* ---- the menu's loop */
@@ -938,8 +1325,11 @@ void ui_step(void) {
         if (upd_state == UPD_AVAILABLE && (pressed & WUP_A)) { pressed &= ~WUP_A; sound_click(); defer(upd_go); }
     }
     if (stack[depth] == kb_screen && kb_obj) kb_buttons(pressed, &pressed);   /* the keyboard: B, Y, X, -, +, L and R type */
+    if (!depth && stack[depth] == home_screen && (apps_count + hn_count) && (pressed & WUP_MINUS)) { sound_click(); app_info(); }
     if (pressed & WUP_B) {
         if (stack[depth] == netloader_screen) { wuplink_close(); nl_title = 0; }
+        if (stack[depth] == fetch_screen) wup_lvgl_hold(0);   /* presents back on before the pop */
+        if (stack[depth] == test_screen || stack[depth] == browse_screen || stack[depth] == fetch_screen) ns_abort();
         pop();
     } else if (!depth && (pressed & WUP_X)) push(settings_screen);
     else if (!depth && (pressed & WUP_Y)) push(netloader_screen);
@@ -947,6 +1337,53 @@ void ui_step(void) {
     else if (stack[depth] == store_screen && st_loaded && (pressed & WUP_Y)) push(repos_screen);
     else if (stack[depth] == repos_screen && (pressed & WUP_X)) repo_remove(focused_index());   /* (the rows: the repositories first) */
     if (stack[depth] == netloader_screen) netloader_step();
+    if (stack[depth] == test_screen && ns_state() != NS_WORK) { defer(test_done); return; }
+    if (stack[depth] == browse_screen && ns_state() != NS_WORK && ns_state() != NS_IDLE) show();
+    if (hn_scan && ns_state() != NS_WORK) {      /* the "/" listing for the home section is in (or was cut short) */
+        if (ns_state() == NS_DONE && ns_op() == 1 && !strcmp(ns_browse_path(), "/")) net_scan_done(); else hn_scan = 0;
+    }
+    hn_probe_pump();                              /* network apps' versions and icons, a few at a time */
+    if (stack[depth] == fetch_screen) {
+        if (ns_state() == NS_DONE) {
+            const char *err = menu_start_netapp(f_remote, ns_stage_size(), ns_stage_raw());
+            if (err) {                          /* staged but refused: back to a live screen */
+                wup_lvgl_hold(0); pop();
+                static char t[128]; snprintf(t, sizeof t, "%s", err);
+                wup_alert("Couldn't Start the App", t, "OK", NULL, NULL, 0);
+            }                                   /* else leaving = 1: the menu's loop ends into the loader */
+        } else if (ns_state() == NS_FAIL) {
+            int r = ns_result(); wup_lvgl_hold(0); pop();
+            if (r != ECANCELED) { static char t[128]; snprintf(t, sizeof t, "%s", ns_err(r)); wup_alert("Couldn't Fetch the App", t, "OK", NULL, NULL, 0); }
+        }
+    }
+    if (stack[depth] == upload_screen) {
+        if (ns_state() == NS_DONE) { pop(); hn_ever = 0; wup_notice("App Sent", 1); }   /* it is on the share now: list it */
+        else if (ns_state() == NS_FAIL) {
+            int r = ns_result(); pop();
+            if (r != ECANCELED) { static char t[128]; snprintf(t, sizeof t, "%s", ns_err(r)); wup_alert("Couldn't Send the App", t, "OK", NULL, NULL, 0); }
+        } else if (up_label) {
+            int p = ns_upload_progress();
+            if (p >= 0) { char t[16]; snprintf(t, sizeof t, "%d%%", p); if (strcmp(lv_label_get_text(up_label), t)) lv_label_set_text(up_label, t); }
+        }
+    }
+    if (net_del_pending >= 0 && ns_state() != NS_WORK) {   /* a share delete answered */
+        int j = net_del_pending; net_del_pending = -1;
+        if (ns_state() == NS_DONE && ns_op() == 5) {
+            memmove(&hn_apps[j], &hn_apps[j + 1], (size_t)(hn_count - j - 1) * sizeof *hn_apps);
+            memmove(&hn_ver[j], &hn_ver[j + 1], (size_t)(hn_count - j - 1) * sizeof *hn_ver);
+            memset(&hn_ver[hn_count - 1], 0, sizeof hn_ver[0]); hn_count--;
+            hn_pi = hn_pw = hn_wait = hn_changed = 0;         /* the probes start over on the rescan */
+            hn_ever = 0;                                      /* and the share is listed again for the truth */
+            wup_notice("App Deleted", 1);
+        } else {
+            static char t[128]; snprintf(t, sizeof t, "%s", ns_err(ns_result()));
+            wup_alert("Couldn't Delete the App", t, "OK", NULL, NULL, 0);
+        }
+    }
+    if (!hn_ever && !depth && stack[depth] == home_screen && M.ip[0]) {   /* once Wi-Fi is up: the share's apps */
+        netfs_cfg_t *c = menu_netfs();
+        if (c->on && c->ip[0]) { hn_ever = 1; net_scan(); }
+    }
     if (++ticks % 100 == 0) {
         sys_power(&M.power); status_text();
     }

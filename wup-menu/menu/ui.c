@@ -322,7 +322,7 @@ static void do_connect(void) {
     if (fail_why) {
         static char t[64]; int pw = !strcmp(fail_why, "Incorrect Password");
         snprintf(t, sizeof t, pw ? "Incorrect Password for \"%s\"" : "Unable to Join \"%s\"", n.ssid);
-        wup_alert(t, pw ? NULL : !strcmp(fail_why, "No Address") ? "The network gave the GamePad no address" : "The GamePad joins 5 GHz networks with WPA2 security", "OK", NULL, NULL, 0);
+        wup_alert(t, pw ? NULL : !strcmp(fail_why, "No Address") ? "The network gave the GamePad no address." : "The GamePad joins 5 GHz networks with WPA2 security.", "OK", NULL, NULL, 0);
     }
     depth--;                                       /* the joining screen goes. Not joined: the list as it was, to try again */
     if (!fail_why && depth > 0 && stack[depth] == wifi_screen) depth--;   /* joined: back to Network, which names it */
@@ -336,15 +336,13 @@ static void start_join(void) {
 }
 /* the network the pad is on: what it was given there, and a way off it (as a console shows its connection) */
 static void forget_go(void) {
-    static char t[56]; snprintf(t, sizeof t, "Forgot \"%s\"", M.cfg.ssid);
     menu_forget();
     if (depth > 0) depth--;                        /* (its page goes: the list, searched again) */
-    nnets = -1; show();
-    wup_notice(t, 1);
+    nnets = -1; show();                            /* (no notice: it leaves the list in front of you) */
 }
 static void on_forget(lv_event_t *e) {
     (void)e; static char t[56]; snprintf(t, sizeof t, "Forget \"%s\"", M.cfg.ssid);
-    wup_alert(t, "The GamePad leaves this network and no longer joins it by itself", "Forget", "Cancel", forget_go, 1);
+    wup_alert(t, "The GamePad leaves this network and no longer joins it by itself.", "Forget", "Cancel", forget_go, 1);
 }
 static void on_nothing(lv_event_t *e) { (void)e; }   /* (a row that can be moved to, so the list scrolls, and does nothing) */
 static void joined_screen(lv_obj_t *scr) {
@@ -449,7 +447,7 @@ static void on_boot(lv_event_t *e) { (void)e; M.cfg.autoboot = !M.cfg.autoboot; 
 static void dev_flip(void) { M.cfg.debug_off = !M.cfg.debug_off; menu_save(); show(); }
 static void on_dev(lv_event_t *e) {
     (void)e;
-    if (M.cfg.debug_off) wup_alert("Turn On Developer Mode", "Tools on your network can then read and change the GamePad's memory and flash", "Turn On", "Cancel", dev_flip, 0);
+    if (M.cfg.debug_off) wup_alert("Turn On Developer Mode", "Tools on your network can then read and change the GamePad's memory and flash.", "Turn On", "Cancel", dev_flip, 0);
     else dev_flip();
 }
 
@@ -522,7 +520,7 @@ static void do_erase(void) {
     lv_label_set_text(erase_sub, "You can now turn off the Wii U GamePad");
 }
 static void erasing_screen(lv_obj_t *scr) {
-    erase_title = busy(page(scr, "Reset", ""), "Erasing\xE2\x80\xA6", "Don't turn off the GamePad", &erase_sub, &erase_spin);
+    erase_title = busy(page(scr, "Reset", ""), "Erasing\xE2\x80\xA6", "Don't turn off the GamePad.", &erase_sub, &erase_spin);
 }
 static void erase_go(void) { push(erasing_screen); defer(do_erase); }
 static void on_erase(lv_event_t *e) {
@@ -563,7 +561,7 @@ static void update_screen(lv_obj_t *scr) {
     switch (upd_state) {
     case UPD_CHECKING:
 #ifndef MENU_PREVIEW
-        if (!M.ip[0]) { upd_say(scr, "B Back", "Wi-Fi Not Connected", "Join a network in Settings"); break; }
+        if (!M.ip[0]) { upd_say(scr, "B Back", "Wi-Fi Not Connected", "Join a network in Settings."); break; }
 #endif
         busy(page(scr, "Software Update", ""), "Checking for Updates\xE2\x80\xA6", "", NULL, NULL);
         defer(upd_check);
@@ -572,11 +570,11 @@ static void update_screen(lv_obj_t *scr) {
     case UPD_AVAILABLE: upd_say(scr, "B Back    A Update", "Update Available", ""); break;   /* (A: the key handler) */
     case UPD_INSTALLING: {
         lv_obj_t *l = page(scr, "Software Update", "");
-        busy(l, "Installing\xE2\x80\xA6", "Don't turn off the GamePad", &upd_sub, &upd_spin);
+        busy(l, "Installing\xE2\x80\xA6", "Don't turn off the GamePad.", &upd_sub, &upd_spin);
         upd_bar = lv_bar_create(l); lv_obj_set_size(upd_bar, 360, 8); lv_bar_set_range(upd_bar, 0, 100); lv_obj_set_style_margin_top(upd_bar, 14, 0);
         break;
     }
-    case UPD_DONE: upd_say(scr, "", "Update Complete", "The GamePad will now turn off"); defer(upd_off); break;
+    case UPD_DONE: upd_say(scr, "", "Update Complete", "The GamePad will now turn off."); defer(upd_off); break;
     default:
         upd_say(scr, "B Back", rel.url[0] ? "Couldn't Install" : "Can't Check for Updates", catalog_why(upd_err));
         break;
@@ -637,7 +635,7 @@ static void netloader_screen(lv_obj_t *scr) {
     nl_bar = lv_bar_create(l); lv_obj_set_size(nl_bar, 360, 8); lv_obj_set_style_margin_top(nl_bar, 14, 0);
     nl_state = -1;
 #ifndef MENU_PREVIEW
-    if (!M.ip[0]) { nl_show(0, "Wi-Fi Not Connected", "Join a network in Settings", 0); return; }
+    if (!M.ip[0]) { nl_show(0, "Wi-Fi Not Connected", "Join a network in Settings.", 0); return; }
     if (wuplink_open()) { nl_show(0, "Netloader Not Available", "", 0); return; }
 #endif
     nl_waiting();
@@ -655,7 +653,7 @@ static void netloader_step(void) {
         if (nl_state != WUP_RECEIVING) nl_show(1, "Receiving\xE2\x80\xA6", "", 1);
         lv_bar_set_value(nl_bar, s->total ? (int32_t)((uint64_t)s->done * 100 / s->total) : 0, LV_ANIM_OFF);
     } else if (s->state == WUP_READY && nl_state != WUP_READY) defer(nl_finish);
-    else if (s->state == WUP_ERROR) { nl_failed(s->error ? s->error : "The transfer stopped"); return; }
+    else if (s->state == WUP_ERROR) { nl_failed(s->error ? s->error : "The transfer stopped."); return; }
     else if (s->state == WUP_WAITING && nl_state != WUP_WAITING) nl_waiting();
     nl_state = s->state;
 }
@@ -729,7 +727,7 @@ static void repo_remove(int i) {                    /* asked first */
     if (i < 0 || i >= catalog_repos()) return;
     repo_pick = i;
     char t[96]; snprintf(t, sizeof t, "Remove \"%s\"?", catalog_repo_name(repo_pick));
-    wup_alert(t, "Its apps no longer show in the App Store. Apps already installed stay.", "Remove", "Cancel", repo_remove_go, 1);
+    wup_alert(t, "Its apps no longer show in the App Store. Apps already installed stay.", "Remove", "Cancel", repo_remove_go, 0);   /* (nothing is deleted: not red) */
 }
 static void on_repo(lv_event_t *e) { repo_remove((int)(intptr_t)lv_event_get_user_data(e)); }
 static void repo_add_done(void) {
@@ -751,7 +749,7 @@ static void repos_screen(lv_obj_t *scr) {
 static void store_screen(lv_obj_t *scr) {
 #ifndef MENU_PREVIEW
     if (!M.ip[0]) {                                    /* (no network: nothing to wait for) */
-        lv_obj_t *s1, *sp; busy(page(scr, "App Store", "B Back"), "Wi-Fi Not Connected", "Join a network in Settings", &s1, &sp);
+        lv_obj_t *s1, *sp; busy(page(scr, "App Store", "B Back"), "Wi-Fi Not Connected", "Join a network in Settings.", &s1, &sp);
         lv_obj_add_flag(sp, LV_OBJ_FLAG_HIDDEN); return;
     }
 #endif
@@ -761,7 +759,7 @@ static void store_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "App Store", n ? "Y Repositories    B Back    A Open" : "Y Repositories    B Back");
     if (st_err || !n) {
         lv_obj_t *s1, *sp;
-        busy(l, st_err ? "Can't Load Apps" : "No Apps", st_err ? catalog_why(st_err) : "Add a repository with Y", &s1, &sp);
+        busy(l, st_err ? "Can't Load Apps" : "No Apps", st_err ? catalog_why(st_err) : "Add a repository with Y.", &s1, &sp);
         lv_obj_add_flag(sp, LV_OBJ_FLAG_HIDDEN);
         return;
     }

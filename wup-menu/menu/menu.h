@@ -34,7 +34,7 @@ extern const clock_zone_t clock_zones[]; extern const int clock_nzones;
 void clock_load(void), clock_network(int online), clock_set_zone(int i), clock_set_24h(int on);
 int menu_reset(void (*tick)(void));    /* erase all content and settings (0 = done); tick: between sectors */
 int clock_zone(void), clock_24h(void), clock_text(char *out, int n, int long_form);
-void sound_init(void), sound_click(void), sound_off(void), sound_note(int notice);   /* sound.c */
+void sound_init(void), sound_click(void), sound_off(void), sound_note(int notice), sound_chime(void);   /* sound.c */
 void menu_forget(void);                /* the saved Wi-Fi network: left and forgotten */
 const char *menu_install_received(int run);       /* a .wup from the Netloader into /apps; run: and start it */
 void menu_refresh_info(void);              /* firmware and storage texts */

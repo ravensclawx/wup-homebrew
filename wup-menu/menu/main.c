@@ -248,6 +248,7 @@ int main(void) {
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
     ui_start(resumed ? (int)pb->menu_sel : 0, resumed ? pb->flags : 0);
+    if (!resumed) sound_chime();                       /* the pad has just started: the chime (not after an app) */
     if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the
                                                           pad uses: moved this start, libwup/src/fs.c) */
         wup_alert("Apps Moved to a Safe Place",

@@ -598,7 +598,7 @@ static void news_check(void) {
     if (!catalog_load())
         for (int i = 0; i < catalog_count; i++)
             if (!catalog_system(&catalog[i]) && st_has_update(&catalog[i])) { updates |= WUP_HO_UPD_APPS; break; }
-    updates |= WUP_HO_UPD_CHECKED | WUP_HO_UPD_MENU;   /* TEST ONLY */
+    updates |= WUP_HO_UPD_CHECKED;
     home_led();
     unsigned u = updates & (WUP_HO_UPD_MENU | WUP_HO_UPD_APPS);
     if (u) wup_notice_icon(LV_SYMBOL_DOWNLOAD, u == WUP_HO_UPD_MENU ? "Software Update Available" : u == WUP_HO_UPD_APPS ? "App Updates Available" : "Updates Available");

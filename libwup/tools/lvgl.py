@@ -23,7 +23,7 @@ def ensure():
     deps.fetch('lvgl'); sdk.ensure()
     srcs = sorted(os.path.join(d, f) for d, _, fs in os.walk(os.path.join(DIR, 'src')) for f in fs if f.endswith('.c'))
     srcs += sorted(os.path.join(FONTS, f) for f in os.listdir(FONTS) if f.endswith('.c'))
-    h = hashlib.sha256((deps.DEPS['lvgl'][2] + sdk.STAMP + 'r1').encode())
+    h = hashlib.sha256((deps.DEPS['lvgl'][2] + sdk.STAMP + 'r2').encode())
     for f in [os.path.join(paths.CONFIG, 'lv_conf.h')] + srcs[-8:]: h.update(open(f, 'rb').read())
     stamp = os.path.join(OUT, 'stamp')
     if os.path.exists(LIB) and os.path.exists(stamp) and open(stamp).read() == h.hexdigest(): return
@@ -32,7 +32,11 @@ def ensure():
     res = subprocess.run([paths.tool('clang'), '-print-resource-dir'], capture_output=True, text=True).stdout.strip()
 
     def cc(s):
-        fast = os.sep + os.path.join('draw', 'sw') + os.sep in s
+        # the drawing, and what every frame runs through (styles, the refresh, layouts, fonts, areas, colours): ARM -O2;
+        # the rest (widgets' set-up, decoders, file systems) Thumb -Os. In Thumb -Os the style lookups alone were an
+        # eighth of a list's scroll (2026-11-30)
+        fast = any(os.sep + d + os.sep in s for d in (os.path.join('draw', 'sw'), 'core', 'misc', 'font', 'display',
+                                                    'indev', 'layouts', 'stdlib'))
         o = os.path.join(odir, os.path.relpath(s, paths.ROOT).replace(os.sep, '_') + '.o')
         r = subprocess.run([paths.tool('clang')] + sdk.flags('thumb') + (['-marm', '-O2'] if fast else ['-Os']) +
                            ['-isystem', res + '/include', '-ffunction-sections', '-fdata-sections', '-fno-common', '-w',

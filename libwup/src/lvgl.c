@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "wup_lvgl.h"
+#include "src/draw/lv_image_decoder_private.h"   /* (the decoded image: wup_icon_rounded_src) */
 
 static uint32_t ms_, last_us, frac;
 static uint32_t tick(void) { uint32_t c = wup_us(); frac += c - last_us; last_us = c; ms_ += frac / 997; frac %= 997; return ms_; }
@@ -105,21 +106,70 @@ void wup_lvgl_run(int ms) {
 
 /* the rounded mask for icons (wup_round_icon): A8, WUP_ICON square, its corners smoothed over a pixel */
 #include "wupfmt.h"
-void wup_round_icon(lv_obj_t *im) {
-    static uint8_t px[WUP_ICON * WUP_ICON];
-    static lv_image_dsc_t mask;
-    if (!mask.data) {
+static uint8_t round_px[WUP_ICON * WUP_ICON];      /* the corners' alpha (0 outside, 255 inside, smoothed) */
+static const uint8_t *round_alpha(void) {
+    static int made;
+    if (!made) {
         const float r = WUP_ICON_RADIUS, s = WUP_ICON;
         for (int y = 0; y < WUP_ICON; y++) for (int x = 0; x < WUP_ICON; x++) {
             float fx = x + 0.5f, fy = y + 0.5f;
             float cx = fx < r ? r : fx > s - r ? s - r : fx, cy = fy < r ? r : fy > s - r ? s - r : fy;
             float d = __builtin_sqrtf((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
             float a = r + 0.5f - d; a = a < 0 ? 0 : a > 1 ? 1 : a;
-            px[y * WUP_ICON + x] = (uint8_t)(a * 255 + 0.5f);
+            round_px[y * WUP_ICON + x] = (uint8_t)(a * 255 + 0.5f);
         }
+        made = 1;
+    }
+    return round_px;
+}
+/* an icon made once with the rounded corners in its own alpha (RGB565A8: the RGB565 pixels, then an alpha byte each).
+   Drawn through a mask instead (wup_round_icon), LVGL drew every icon into a 32-bit layer on every frame, and a list
+   of them scrolled slowly. -> an image source (malloc'd; wup_icon_free), or NULL */
+static lv_image_dsc_t *icon_new(void) {
+    lv_image_dsc_t *d = calloc(1, sizeof *d + WUP_ICON * WUP_ICON * 3);
+    if (!d) return 0;
+    d->header.magic = LV_IMAGE_HEADER_MAGIC; d->header.cf = LV_COLOR_FORMAT_RGB565A8;
+    d->header.w = d->header.h = WUP_ICON; d->header.stride = WUP_ICON * 2;
+    d->data = (const uint8_t *)(d + 1); d->data_size = WUP_ICON * WUP_ICON * 3;
+    memcpy((uint8_t *)(d + 1) + WUP_ICON * WUP_ICON * 2, round_alpha(), WUP_ICON * WUP_ICON);
+    return d;
+}
+const void *wup_icon_rounded(const uint16_t *rgb565) {
+    lv_image_dsc_t *d = icon_new();
+    if (d) memcpy((void *)d->data, rgb565, WUP_ICON * WUP_ICON * 2);
+    return d;
+}
+const void *wup_icon_rounded_src(const void *src, uint32_t bg) {
+    lv_image_decoder_dsc_t dec;
+    if (lv_image_decoder_open(&dec, src, NULL) != LV_RESULT_OK) return 0;
+    const lv_draw_buf_t *b = dec.decoded;
+    lv_image_dsc_t *d = 0;
+    if (b && b->data && (b->header.cf == LV_COLOR_FORMAT_ARGB8888 || b->header.cf == LV_COLOR_FORMAT_XRGB8888) && (d = icon_new())) {
+        uint16_t *o = (uint16_t *)d->data;
+        int w = b->header.w, h = b->header.h, ox = (w - WUP_ICON) / 2, oy = (h - WUP_ICON) / 2;   /* (centred, as before) */
+        uint32_t br = bg >> 16 & 255, bgc = bg >> 8 & 255, bb = bg & 255;
+        for (int y = 0; y < WUP_ICON; y++) for (int x = 0; x < WUP_ICON; x++) {
+            int sx = x + ox, sy = y + oy;
+            uint32_t r = br, g = bgc, bl = bb;
+            if (sx >= 0 && sy >= 0 && sx < w && sy < h) {
+                const uint8_t *p = b->data + sy * b->header.stride + sx * 4;    /* B G R A */
+                uint32_t a = b->header.cf == LV_COLOR_FORMAT_ARGB8888 ? p[3] : 255;
+                r = (p[2] * a + br * (255 - a)) / 255; g = (p[1] * a + bgc * (255 - a)) / 255; bl = (p[0] * a + bb * (255 - a)) / 255;
+            }
+            o[y * WUP_ICON + x] = (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | bl >> 3);
+        }
+    }
+    lv_image_decoder_close(&dec);
+    return d;
+}
+void wup_icon_free(const void *icon) { free((void *)icon); }
+
+void wup_round_icon(lv_obj_t *im) {                /* (apps' API: the mask; the menu uses wup_icon_rounded) */
+    static lv_image_dsc_t mask;
+    if (!mask.data) {
         mask.header.magic = LV_IMAGE_HEADER_MAGIC; mask.header.cf = LV_COLOR_FORMAT_A8;
         mask.header.w = mask.header.h = WUP_ICON; mask.header.stride = WUP_ICON;
-        mask.data = px; mask.data_size = sizeof px;
+        mask.data = round_alpha(); mask.data_size = WUP_ICON * WUP_ICON;
     }
     lv_obj_set_style_bitmap_mask_src(im, &mask, 0);
 }

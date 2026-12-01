@@ -130,8 +130,13 @@ static int place(int repair) {
 }
 
 static u8 rbuf[256], pbuf[256], lbuf[64] __attribute__((aligned(4)));
+/* littlefs from any thread (LFS_THREADSAFE): each of its calls under one lock. The menu's own work, its jobs on a
+   thread of their own and its file sharing (lwIP's thread) all use the filesystem */
+static int fs_sem = -1;
+static int fs_lock(const struct lfs_config *c) { (void)c; if (fs_sem < 0) fs_sem = WUPK->sem_new(1, 1); WUPK->sem_wait(fs_sem, -1); return 0; }
+static int fs_unlock(const struct lfs_config *c) { (void)c; WUPK->sem_signal(fs_sem); return 0; }
 static struct lfs_config cfg = {
-    .read = bd_read, .prog = bd_prog, .erase = bd_erase, .sync = bd_sync,
+    .read = bd_read, .prog = bd_prog, .erase = bd_erase, .sync = bd_sync, .lock = fs_lock, .unlock = fs_unlock,
     .read_size = 16, .prog_size = 16, .block_size = 4096, .block_count = 0,
     .cache_size = 256, .lookahead_size = 64, .block_cycles = 500,
     .read_buffer = rbuf, .prog_buffer = pbuf, .lookahead_buffer = lbuf,
@@ -197,7 +202,7 @@ int fs_was_moved(void) { return fs_moved; }
 /* the spare copy is mounted (fs_lfs) and empty or partly copied; -> 0 when every file is over and the old superblock gone */
 static int move_misplaced(void) {
     static struct lfs_config ocfg = {
-        .read = old_read, .prog = old_ro, .erase = old_noerase, .sync = old_sync,
+        .read = old_read, .prog = old_ro, .erase = old_noerase, .sync = old_sync, .lock = fs_lock, .unlock = fs_unlock,
         .read_size = 16, .prog_size = 16, .block_size = 4096, .block_count = LANG_SIZE >> 12,
         .cache_size = 256, .lookahead_size = 64, .block_cycles = 500,
         .read_buffer = orbuf, .prog_buffer = opbuf, .lookahead_buffer = olbuf,

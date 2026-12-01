@@ -46,7 +46,8 @@ def build(srcs, name, out, incs=(), defs=(), thumb=False, net=False, thumb_srcs=
              *sdk.flags(mode), '-O2', '-isystem', res + '/include', '-isystem', paths.CONFIG, '-fno-common', '-ffunction-sections', '-fdata-sections',
              '-Wall', '-Wno-unused-function', '-ffile-prefix-map=%s=.' % paths.ROOT, '-I', paths.SRC, '-I', paths.THIRD, '-I', paths.GEN,
              *([] if system else ['-DFS_NO_FORMAT']), '-DLFS_NO_DEBUG',   # (only the menu may format)
-             '-DLFS_NO_WARN', '-DLFS_NO_ERROR', '-DLFS_NO_ASSERT', '-DLFS_NO_INTRINSICS',
+             '-DLFS_THREADSAFE', '-DLFS_NO_WARN', '-DLFS_NO_ERROR',   # (THREADSAFE: fs.c's lock)
+              '-DLFS_NO_ASSERT', '-DLFS_NO_INTRINSICS',
              '-D_POSIX_MONOTONIC_CLOCK=200112L']     # (libwup has it: <time.h> then names CLOCK_MONOTONIC)
     flags += ['-D' + d for d in list(defs) + os.environ.get('WUP_DEFINES', '').split()] + list(cflags)   # WUP_DEFINES: extra, for test builds
     if shared:                               # (app.cfg shared = yes: a library for an app built with dl = yes)

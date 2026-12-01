@@ -161,6 +161,7 @@ extern u8 uic_report[128];
 int uic_poll(void);
 int uic_cmd_mode(u8 cmd, u8 *in, int nin, int mode);   /* diagnostics: 0 FIFO in chunks of 8, 1 DMA */                   /* refresh uic_report (command 0x07); 0 if it is good */
 void uic_lcd_power(int on);
+void uic_home_led(int level);                    /* the HOME button's light, 0..255 (0 off) */
 
 /* i2c.c: the Renesas-style controller, channel 3 (LCD panel 0x39, camera 0x21, codec 0x18) */
 void i2c_init(void);

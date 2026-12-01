@@ -44,7 +44,7 @@ It defines `WUP_APP("Title")` and `main()`; returning from `main` goes back to t
 | | |
 |---|---|
 | **C library** | picolibc: `printf` goes to the log; files are on the pad's filesystem, relative paths in the app's own folder (`fopen("save.dat", "wb")`); `malloc` has what is left of about 1.4 MB |
-| **The pad** (`wup.h`) | `wup_screen()` (854x480 RGB565, with `gfx.h` for plain drawing), `wup_buttons()`, `wup_stick()`, `wup_touch()`, `wup_audio_*` (48 kHz stereo), `wup_rumble()`, `wup_backlight()`, `wup_mic_*`, `wup_battery()`, `wup_us()`, `wup_sleep()` |
+| **The pad** (`wup.h`) | `wup_screen()` (854x480 RGB565, with `gfx.h` for plain drawing), `wup_buttons()`, `wup_stick()`, `wup_touch()`, `wup_audio_*` (48 kHz stereo), `wup_rumble()`, `wup_backlight()`, `wup_home_led()` (the HOME button's light, for news), `wup_mic_*`, `wup_battery()`, `wup_us()`, `wup_sleep()` |
 | **GUI** (`lvgl = yes`, `wup_lvgl.h`) | `wup_lvgl_init()`, then everything in `<lvgl.h>`; `wup_lvgl_run(ms)` in the loop. Touch is a pointer, the buttons a keypad |
 | **The menu's look** (`kit = yes`, `wup_kit.h`) | pages with the menu's bars, status and button hints, rows, notes, a spinner, outcomes and the empty state, on a stack of screens: `kit_start(home); while (kit_step()) {}`. It brings LVGL. App Store, Software Update and WUP Boy are made with it |
 | **Threads** | `<pthread.h>` (threads, mutexes, condition variables, once, keys), `<semaphore.h>`, `usleep`, `clock_gettime`. Up to 12 threads; threads of one priority do not take turns by themselves: one runs until it waits or sleeps |

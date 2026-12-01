@@ -15,6 +15,13 @@ int hw_backlight_default(void) {                         /* the EEPROM's own lev
     for (int k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0x8408 : c >> 1;
     return b[0] >= 1 && b[0] <= 5 && c == (u32)(b[1] | b[2] << 8) ? hw_backlight_percent(b[0]) : -1;
 }
+/* ---- the HOME button's light (kernel version 7; older kernels: nothing, as their way of sending this command to the
+   power chip put it out of step) */
+void hw_home_led(int percent) {
+    if (WUPK->version < 7) return;
+    if (percent < 0) percent = 0; else if (percent > 100) percent = 100;
+    WUPK->home_led((percent * 255 + 50) / 100);
+}
 void hw_screen_power(int on) { u8 c[2] = { 0x12, (u8)!!on }; WUPK->uic(c, 2, 0, 0); }
 
 /* ---- the rumble motor and the microphone: the kernel's (wupk.h; off again when the app ends) */

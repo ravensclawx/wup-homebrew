@@ -103,6 +103,7 @@ void wup_screen_instant(void);                     /* the first frame appears at
 /* the rumble motor, the screen's brightness and the microphone (all put back when main() returns) */
 void wup_rumble(int on);                             /* the motor on / off (it is one speed) */
 void wup_backlight(int percent);                     /* 0..100 (0: dark) */
+void wup_home_led(int percent);                      /* the HOME button's light, 0..100 (0: off), for news; off again when the app ends (wup-homebrew 2.3 and later) */
 int wup_backlight_level(void);                       /* the menu's (Settings > Brightness), 0..100 */
 int wup_mic_open(void);                              /* 16-bit mono 48 kHz; 0 = recording */
 int wup_mic_read(int16_t *out, int max);             /* samples recorded since the last call: call at least every 20 ms */

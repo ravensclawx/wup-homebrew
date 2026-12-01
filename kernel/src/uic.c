@@ -33,6 +33,14 @@ int uic_poll(void) {
     return 0;
 }
 
+/* the HOME button's light: 08 LED LEVEL (LED 0 is HOME; 0..255), as the UART flasher sets it (wuptool's UIC_SetLED).
+   It belongs to the UIC, which keeps it through power-off: so the kernel turns it off at start-up, when an app ends,
+   and at power-off. Nintendo's firmware leaves it off unless it has something to tell */
+void uic_home_led(int level) {
+    u8 c[3] = { 0x08, 0x00, (u8)(level < 0 ? 0 : level > 255 ? 255 : level) };
+    uic_cmd(c, 3, NULL, 0);
+}
+
 /* LCD power: LVC sends 12 00 with the panel's "display off", 12 01 after its "display on" */
 void uic_lcd_power(int on) {
     u8 c[2] = { 0x12, (u8)(on ? 1 : 0) };

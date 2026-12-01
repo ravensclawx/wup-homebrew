@@ -235,6 +235,7 @@ int wup_stick(int which, int axis) {
 /* ---- the motor, the brightness, the microphone (src/wup_hw.c) */
 static int rumbling, light_set, mic_on;
 void wup_rumble(int on) { rumbling = !!on; hw_rumble(rumbling); }
+void wup_home_led(int percent) { hw_home_led(percent); }
 int wup_backlight_level(void) {
     int l = WUP_HANDOFF->magic == WUP_HANDOFF_MAGIC ? WUP_HANDOFF->light : 0;
     return l >= 1 && l <= 101 ? l - 1 : 70;

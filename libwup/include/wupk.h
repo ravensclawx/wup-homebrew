@@ -8,7 +8,7 @@
 
 #define WUPK_PTR     0x00000080u
 #define WUPK_MAGIC   0x4b505557u                 /* "WUPK" */
-#define WUPK_VERSION 6
+#define WUPK_VERSION 7
 
 /* a tag the NFC reader found (version 6): as the controller reports it (NCI RF_INTF_ACTIVATED_NTF) */
 typedef struct {
@@ -114,6 +114,10 @@ typedef struct wupk {
                                                     (-2 the tag is gone, -3 no answer in ms, -4 an RF error) */
     void (*nfc_release)(void);                   /* done with this tag: nfc_poll finds the next (or the same again) */
     void (*nfc_close)(void);                     /* the reader off */
+    /* version 7: the HOME button's light (the power chip's; off again whenever an app ends, and at power-off). Also: from
+       this version the kernel sends multi-byte uic() commands with the power chip's pauses; before it, they put the
+       chip out of step (no buttons) */
+    void (*home_led)(int level);                 /* 0 off .. 255 */
 } wupk_t;
 
 #define WUPK (*(const wupk_t *const *)WUPK_PTR)

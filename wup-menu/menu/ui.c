@@ -123,6 +123,38 @@ static void hint_bar(lv_obj_t *scr, const char *hints) {
         lv_obj_set_style_pad_right(t, 16, 0);
     }
 }
+/* the menu's mark beside its name at home: a rounded tile in the Wii U's blue with a U cut through it (our own drawing,
+   in the spirit of the console's; made once, its edges smoothed, the cut showing the bar's colour) */
+#define MARK_W 38
+#define MARK_H 28                                   /* (the name's capitals are 24 pixels: 2 more above and below, as a
+                                                       rounded shape looks smaller than its height) */
+static const void *mark(void) {
+    static uint8_t px[MARK_W * MARK_H * 3];
+    static lv_image_dsc_t d;
+    if (d.data) return &d;
+    const float rad = 6.0f, cx = MARK_W / 2.0f, r = 6.8f, s = 2.1f, yc = 12.0f;    /* the tile's corners; the U: its
+                                                                                        bend's radius, half its stroke */
+    uint16_t blue = (uint16_t)((0x00 >> 3) << 11 | (0x96 >> 2) << 5 | 0xc8 >> 3);   /* #0096C8 */
+    for (int y = 0; y < MARK_H; y++) for (int x = 0; x < MARK_W; x++) {
+        int in = 0;
+        for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {   /* (4 x 4 samples a pixel: smooth edges) */
+            float fx = x + (sx + 0.5f) / 4, fy = y + (sy + 0.5f) / 4;
+            float qx = fx < rad ? rad : fx > MARK_W - rad ? MARK_W - rad : fx, qy = fy < rad ? rad : fy > MARK_H - rad ? MARK_H - rad : fy;
+            if ((fx - qx) * (fx - qx) + (fy - qy) * (fy - qy) > rad * rad) continue;   /* outside the tile */
+            float dx = fx - cx, dy = fy - yc, u;
+            if (fy <= yc) u = (dx < 0 ? -dx : dx) - r;                     /* the U's sides, open at the top */
+            else u = __builtin_sqrtf(dx * dx + dy * dy) - r;               /* its bend */
+            if ((u < 0 ? -u : u) <= s) continue;                           /* in the U: cut */
+            in++;
+        }
+        ((uint16_t *)px)[y * MARK_W + x] = blue;
+        px[MARK_W * MARK_H * 2 + y * MARK_W + x] = (uint8_t)(in * 255 / 16);
+    }
+    d.header.magic = LV_IMAGE_HEADER_MAGIC; d.header.cf = LV_COLOR_FORMAT_RGB565A8;
+    d.header.w = MARK_W; d.header.h = MARK_H; d.header.stride = MARK_W * 2;
+    d.data = px; d.data_size = sizeof px;
+    return &d;
+}
 static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(scr, 0, 0); lv_obj_set_style_pad_row(scr, 0, 0);
@@ -130,7 +162,16 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_remove_style_all(bar);
     lv_obj_set_size(bar, LV_PCT(100), 64); lv_obj_set_style_pad_hor(bar, 32, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *t = lv_label_create(bar);
+    lv_obj_t *head = bar;
+    if (!depth) {                                   /* home: the mark, then the name */
+        head = lv_obj_create(bar);
+        lv_obj_remove_style_all(head); lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(head, 12, 0);
+        lv_obj_t *m = lv_image_create(head); lv_image_set_src(m, mark());
+        lv_obj_set_style_translate_y(m, 0, 0);       /* (half a pixel below the capitals' middle: it looks centred so) */
+    }
+    lv_obj_t *t = lv_label_create(head);
     lv_label_set_text(t, title); lv_obj_set_style_text_font(t, &inter_32, 0);
     {                                               /* Wi-Fi, charging and the battery, on every screen, at the size of the button badges */
         lv_color_t ink = M.cfg.light ? lv_color_hex(0x202124) : lv_color_hex(0xf2f2f2);

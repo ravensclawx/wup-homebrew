@@ -18,6 +18,9 @@ enum {
     WUP_HO_RADIO_READY = 1,                     /* the radio is patched and up: the menu skips that step */
     WUP_HO_WIFI_JOINED = 2,                     /* it was associated when the app started */
     WUP_HO_NET_INFO = 8,                        /* net_* below hold the menu's live connection (libwup's networking) */
+    WUP_HO_UPD_CHECKED = 16,                    /* the menu looked for updates this power-on ... */
+    WUP_HO_UPD_MENU = 32,                       /* ... and a newer wup-homebrew is out (not yet seen in Software Update) */
+    WUP_HO_UPD_APPS = 64,                       /* ... and an installed app has an update (not yet seen in the App Store) */
 };
 enum { WUP_UI_SET = 1, WUP_UI_DARK = 2, WUP_UI_QUIET = 4, WUP_UI_24H = 8 };   /* ui: set by the menu; dark appearance; no sound effects; 24-hour clock */
 typedef struct {

@@ -151,7 +151,7 @@ const char *menu_start(const char *path) {
     int e = wup_exec(path, 0);
     if (e == -3) return "It was made for an older version of the Homebrew Menu. Look for a newer one.";
     if (e) return "It may be damaged.";
-    pb->flags = (radio_ready ? WUP_HO_RADIO_READY : 0) | (M.ip[0] ? WUP_HO_WIFI_JOINED : 0);
+    pb->flags = (radio_ready ? WUP_HO_RADIO_READY : 0) | (M.ip[0] ? WUP_HO_WIFI_JOINED : 0) | ui_updates();
     pb->menu_sel = (uint32_t)ui_selected();
     pb->light = (uint8_t)(M.cfg.brightness * 10 + 1);
     pb->ui = (uint8_t)(WUP_UI_SET | (M.cfg.light ? 0 : WUP_UI_DARK) | (M.cfg.sound_off ? WUP_UI_QUIET : 0) | (clock_24h() ? WUP_UI_24H : 0));
@@ -243,7 +243,7 @@ int main(void) {
     sys_power(&M.power);
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
-    ui_start(resumed ? (int)pb->menu_sel : 0);
+    ui_start(resumed ? (int)pb->menu_sel : 0, resumed ? pb->flags : 0);
     if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the
                                                           pad uses: moved this start, libwup/src/fs.c) */
         wup_alert("Apps Moved to a Safe Place",

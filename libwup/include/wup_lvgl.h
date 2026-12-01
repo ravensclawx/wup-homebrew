@@ -41,4 +41,5 @@ int wup_alert_shown(void);
 /* A notice: good news (good = 1: a checkmark, e.g. Connected to "Home") or a small "could not" (0: a warning sign):
    a dark pill above the button hints, there for a moment and gone by itself. Nothing to press; nothing stops. */
 void wup_notice(const char *text, int good);
+void wup_notice_icon(const char *icon, const char *text);   /* the same with an icon of its own (an LV_SYMBOL_*), longer: news */
 extern void (*wup_alert_sound)(int notice);        /* called when one appears (0 an alert, 1 a notice): the caller's sound */

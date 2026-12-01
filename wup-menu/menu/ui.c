@@ -582,7 +582,29 @@ static void update_screen(lv_obj_t *scr) {
         break;
     }
 }
-static void on_update(lv_event_t *e) { (void)e; upd_state = UPD_CHECKING; push(update_screen); }
+static int st_has_update(const catalog_pkg *p);
+/* ---- "something new": once per power-on, on the home screen a few seconds after Wi-Fi has an address, a look for a
+   newer wup-homebrew (as Software Update looks) and for updates to installed apps (as the App Store looks). Either
+   one lights the HOME button (as Nintendo's firmware lights it for news) and says so once; seen (Software Update or
+   the App Store opened), it goes. Kept in the hand-off block while apps run (the kernel turns the light off for them) */
+static unsigned updates;                           /* WUP_HO_UPD_* */
+unsigned ui_updates(void) { return updates; }
+static void home_led(void) { hw_home_led(updates & (WUP_HO_UPD_MENU | WUP_HO_UPD_APPS) ? 50 : 0); }
+static void news_idle(void) { wup_lvgl_run(0); menu_poll(); }
+static void news_check(void) {
+    catalog_idle = news_idle;
+    static release_t r;
+    if (!release_check(&r) && r.url[0] && version_newer(r.version, MENU_VERSION)) updates |= WUP_HO_UPD_MENU;
+    if (!catalog_load())
+        for (int i = 0; i < catalog_count; i++)
+            if (!catalog_system(&catalog[i]) && st_has_update(&catalog[i])) { updates |= WUP_HO_UPD_APPS; break; }
+    updates |= WUP_HO_UPD_CHECKED | WUP_HO_UPD_MENU;   /* TEST ONLY */
+    home_led();
+    unsigned u = updates & (WUP_HO_UPD_MENU | WUP_HO_UPD_APPS);
+    if (u) wup_notice_icon(LV_SYMBOL_DOWNLOAD, u == WUP_HO_UPD_MENU ? "Software Update Available" : u == WUP_HO_UPD_APPS ? "App Updates Available" : "Updates Available");
+}
+static void seen(unsigned bit) { if (updates & bit) { updates &= ~bit; home_led(); } }
+static void on_update(lv_event_t *e) { (void)e; seen(WUP_HO_UPD_MENU); upd_state = UPD_CHECKING; push(update_screen); }
 
 static void reset_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Reset", "B Back    A Select");
@@ -757,7 +779,7 @@ static void store_screen(lv_obj_t *scr) {
         }
     }
 }
-static void store_open(void) { st_loaded = 0; push(store_screen); }
+static void store_open(void) { seen(WUP_HO_UPD_APPS); st_loaded = 0; push(store_screen); }
 
 /* ---- home: the installed apps */
 #define ICONS 12                                   /* icons kept in memory (8 KB each); apps after that show without */
@@ -825,7 +847,9 @@ static void status_text(void) {
     char c[16]; clock_text(c, sizeof c, 0);
     if (clk && strcmp(lv_label_get_text(clk), c)) { lv_label_set_text(clk, c); if (c[0]) lv_obj_remove_flag(clk, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(clk, LV_OBJ_FLAG_HIDDEN); }
 }
-void ui_start(int selected) {
+void ui_start(int selected, unsigned flags) {
+    updates = flags & (WUP_HO_UPD_CHECKED | WUP_HO_UPD_MENU | WUP_HO_UPD_APPS);
+    home_led();                                    /* (the kernel turned it off while the app ran) */
     home_sel = selected < apps_count ? selected : 0;
     focus_at[0] = home_sel;
     apply_theme();
@@ -884,8 +908,12 @@ void ui_step(void) {
         if (!depth) { if (home_sel >= apps_count) home_sel = 0; show(); }
         if (apps_count != had) wup_notice(apps_count > had ? "App Added" : "App Removed", 1);
     }
+    static int ip_at;
+    if (!(updates & WUP_HO_UPD_CHECKED) && had_ip && !depth && !wup_alert_shown() && ticks - ip_at > 300)
+        defer(news_check);                         /* (once per power-on: on the home screen, ~3 s after an address) */
     if (!!M.ip[0] != had_ip) {                      /* connected or lost: what shows the state is built again */
         had_ip = !!M.ip[0];
+        ip_at = ticks;
         status_text();
         if (stack[depth] == settings_screen || stack[depth] == network_screen || stack[depth] == file_sharing_screen) show();
     }

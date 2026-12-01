@@ -33,9 +33,10 @@ static int panel_kind = PANEL_JDI;
 /* which panel: its ID as LVC reads it; anything not Panasonic is driven as the JDI (as before #38) */
 static void panel_identify(void) {
     static const u8 open[] = { 0xb0, 0x02 }, close[] = { 0xb0, 0x03 };
-    u8 id[5] = { 0 };
+    u8 id[6] = { 0 };
     panel(open, 2);
-    int e = i2c_read(0x39, 0xbf, id, 5);
+    int e = i2c_read(0x39, 0xbf, id, 6);                  /* (all 6 bytes, as LVC reads them: read 5 on a JDI pad and
+                                                             the panel never showed a picture, 2026-11-30) */
     panel(close, 2);
     u32 w = id[0] | id[1] << 8 | (u32)id[2] << 16 | (u32)id[3] << 24;
     panel_kind = !e && w == 2 ? PANEL_PANASONIC : PANEL_JDI;

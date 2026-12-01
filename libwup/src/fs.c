@@ -88,8 +88,13 @@ static int has_screens(u32 base) {                    /* language data: how many
    then made in the copy Nintendo's firmware uses, and its screens and menus lost (Quick Start "preparing", #37, #40).
    -> 0 Lang1, 1 Lang2, -1 not known */
 static int active_copy(void) {
-    u8 q[4] = { 0x03, 0x13, 0x56, 1 }, sel = 0xff;
-    if (WUPK->uic(q, 4, &sel, 1)) return -1;
+    /* read as LVC reads the EEPROM: whole 128-byte blocks on a 128-byte boundary (03 13 00 80). A one-byte read at
+       0x1356 (03 13 56 01) worked in the emulator, not on a pad: it gave no selector, so no storage (2026-11-30) */
+    static u8 blk[128] __attribute__((aligned(4)));
+    u8 q[4] = { 0x03, 0x13, 0x00, 0x80 };
+    memset(blk, 0xff, sizeof blk);
+    if (WUPK->uic(q, 4, blk, sizeof blk)) return -1;
+    u8 sel = blk[0x56];
     return sel <= 1 ? sel : -1;
 }
 static u32 misplaced;                                 /* a filesystem in the copy Nintendo uses (made by 2.2.0 or older) */

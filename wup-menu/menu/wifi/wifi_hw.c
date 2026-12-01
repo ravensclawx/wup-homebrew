@@ -19,12 +19,13 @@ int wifi_bringup(void) {
     if (!r) radio_ok = 1;
     return r;
 }
-/* Scanning. The kernel's ioctls carry at most 1536 bytes (kernel/src/wifi.c), and a network's entry in the results
-   (bss_info and its IEs) is 100-500 bytes: 2.0 to 2.2.0 asked for 8 KB, which the kernel refused (-100) before the
-   radio saw it, so the list was always empty (#30, #20). Now: the results in 1536 bytes, and when they do not fit
-   (BCME_BUFTOOSHORT, -14: a busy place) the scan again a few channels at a time, a group that still does not fit one
-   channel at a time, and everything merged. */
-#define RES_MAX 1536
+/* Scanning. A network's entry in the results (bss_info and its IEs) is 100-500 bytes. 2.0 to 2.2.0 asked for 8 KB,
+   which the kernel then refused (-100) before the radio saw it, so the list was always empty (#30, #20); 2.2.1 asked
+   for 1536 bytes, about four networks, and a channel with more than that came back empty (#30 again). Since 2.3.2
+   the kernel takes answers of up to 8 KB (kernel/src/wifi.c), about 25 networks. When they still do not fit
+   (BCME_BUFTOOSHORT, -14: a very busy place) the scan again a few channels at a time, a group that still does not fit
+   one channel at a time, and everything merged. */
+#define RES_MAX 8192
 #define E_BUFTOOSHORT (-14)
 #define E_NOTREADY (-25)
 static void scan_params(u8 *p, const u16 *chans, int nch) {     /* wl_scan_params: any SSID, any BSSID, the firmware's

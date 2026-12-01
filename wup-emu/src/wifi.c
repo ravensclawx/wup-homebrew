@@ -117,7 +117,7 @@ static void bp_write8(uint32_t a, uint8_t v) {
 
 /* ---------------------------------------------------------------- dongle (fake firmware) */
 #define MAXFRAMES 32
-typedef struct { uint8_t data[2048]; int len; } Frame;
+typedef struct { uint8_t data[8192 + 64]; int len; } Frame;   /* (a control answer: up to WLC_IOCTL_MAXLEN) */
 static Frame rxq[MAXFRAMES]; static int rxq_head, rxq_n;
 static int cur_pos = -1;                 /* read position within rxq[rxq_head] */
 static uint8_t tx_seq_dongle;
@@ -206,13 +206,15 @@ static void send_tsf_event(void) {
 }
 
 /* Scanning (WIFI_NETS=n: n networks in range, each a bss_info with ~200 bytes of IEs, as a real one has; the last,
-   "Home", is the weakest, on channel 149). WLC_SCAN takes a channel list (wl_scan_params +64); WLC_SCAN_RESULTS answers
+   "Home", is the weakest, on channel 149; WIFI_DENSE: all of them on 149). WLC_SCAN takes a channel list (wl_scan_params +64); WLC_SCAN_RESULTS answers
    BCME_BUFTOOSHORT (-14) when the results do not fit the caller's buffer, as the radio does (#30) */
 #define SCAN_IE 200
 static const uint8_t ch5[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165 };
 static int scan_nets = -1, scan_nch, scan_pending;
 static uint8_t scan_ch[64];
-static int net_channel(int i, int n) { return i == n - 1 ? 149 : ch5[(i * 7) % (int)sizeof ch5]; }
+static int net_channel(int i, int n) {             /* (WIFI_DENSE: all on one channel, a crowded building's) */
+    return getenv("WIFI_DENSE") || i == n - 1 ? 149 : ch5[(i * 7) % (int)sizeof ch5];
+}
 static int scan_results(uint8_t *od, uint32_t dlen) {     /* -> status */
     if (scan_nets < 0) scan_nets = getenv("WIFI_NETS") ? atoi(getenv("WIFI_NETS")) : 0;
     uint32_t o = 12, count = 0;
@@ -243,8 +245,9 @@ static void dongle_ioctl(const uint8_t *p, int len) {
     const uint8_t *data = p + 16;
     int avail = len - 16; if (avail < 0) avail = 0;
     bool set = flags & 2;
-    static uint8_t out[1600];
-    if (dlen > 1500) dlen = 1500;
+    static uint8_t out[16 + 8192];
+    if (dlen > 8192) dlen = 8192;                     /* (the firmware's WLC_IOCTL_MAXLEN; the host sends only the
+                                                         first ~1.5 KB of a get, as dhd does: its length is the room) */
     memset(out, 0, 16 + dlen);
     memcpy(out, p, 16);
     uint8_t *od = out + 16;

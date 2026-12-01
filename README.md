@@ -60,6 +60,8 @@ Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 | [`wup-menu-installer`](wup-menu-installer) | the Homebrew Menu Installer: a Wii U app that installs through the GamePad's own firmware update |
 | [`wup-emu`](wup-emu) | the GamePad emulator, running the real boot ROM and flash of your own pad |
 
+Why it is one repository, which folder to change, and how to make an app in its own: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Apps
 
 Apps come to the GamePad through the App Store, from any repositories you add, or over File Sharing (FTP):

@@ -22,6 +22,10 @@
 #define WUP_SYMBOL_GLOBE     "\xEF\x82\xAC"     /* f0ac a globe (a web address) */
 
 lv_display_t *wup_lvgl_init(void);
+/* an app's icon (an image, WUP_ICON square) with the menu's rounded corners (WUP_ICON_RADIUS): drawn through a rounded,
+   smoothed mask, so the corners show whatever is behind it (a white row, the blue selected one). LVGL's own image
+   radius is drawn by GPUs only; this works in software */
+void wup_round_icon(lv_obj_t *image);
 void wup_lvgl_run(int ms);                 /* draw and handle input for about ms milliseconds (the system runs too) */
 int wup_lvgl_hold(int on);                 /* 1: stop writing screen 1 (it is the staged-app image being filled); 0: resume */
 lv_indev_t *wup_lvgl_touch(void);
@@ -38,4 +42,5 @@ int wup_alert_shown(void);
 /* A notice: good news (good = 1: a checkmark, e.g. Connected to "Home") or a small "could not" (0: a warning sign):
    a dark pill above the button hints, there for a moment and gone by itself. Nothing to press; nothing stops. */
 void wup_notice(const char *text, int good);
+void wup_notice_icon(const char *icon, const char *text);   /* the same with an icon of its own (an LV_SYMBOL_*), longer: news */
 extern void (*wup_alert_sound)(int notice);        /* called when one appears (0 an alert, 1 a notice): the caller's sound */

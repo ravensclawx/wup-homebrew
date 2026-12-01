@@ -292,15 +292,19 @@ int wifi_tx(const void *eth, u32 len) {
     return 0;
 }
 
-/* one CDC command: cmd, the buffer (len bytes; a get's answer comes back into it), set or get. Returns its status. */
+/* one CDC command: cmd, the buffer (len bytes; a get's answer comes back into it), set or get. Returns its status.
+   A set sends all of it (up to 1536 bytes). A get sends at most the first 1536 bytes, and its length field gives the
+   answer room for up to 8 KB, as Broadcom's dhd does it (CDC_MAX_MSG_SIZE for what goes out; the radio's answer up
+   to WLC_IOCTL_MAXLEN): scan results in a busy place need more than 1536 (#30) */
+#define IOCTL_MAX 8192
 int wifi_ioctl(u32 cmd, void *buf, u32 len, int set) {
-    static u8 m[16 + 8192];                              /* scan results need kilobytes: 1536 truncated the list
-                                                           (a wanted network past the cut was never seen) */
-    if (len > sizeof m - 16) return -100;
+    static u8 m[16 + 1536];
+    if (len > IOCTL_MAX || (set && len > sizeof m - 16)) return -100;
+    u32 sent = len < sizeof m - 16 ? len : sizeof m - 16;
     reqid++;
     u32 flags = (u32)reqid << 16 | (set ? 2 : 0);
     memcpy(m, &cmd, 4); memcpy(m + 4, &len, 4); memcpy(m + 8, &flags, 4); memset(m + 12, 0, 4);
-    memcpy(m + 16, buf, len);
+    memcpy(m + 16, buf, sent);
     ctl_out = set ? NULL : buf; ctl_max = len; ctl_got = 0; ctl_waiting = 1;
     int r;
     for (u32 t = time_us(); !credit(); ) {                 /* (a command needs credit too) */
@@ -308,7 +312,7 @@ int wifi_ioctl(u32 cmd, void *buf, u32 len, int set) {
         if (poll_frames() < 0) { ctl_waiting = 0; return -102; }
         if (time_us() - t > 1000000) { klog("wifi: no credit for ioctl %u\n", cmd); ctl_waiting = 0; ctl_out = NULL; return -105; }
     }
-    if (frame_send(0, m, 16 + len)) r = -101;
+    if (frame_send(0, m, 16 + sent)) r = -101;
     else for (u32 t = time_us(); ; ) {
         if (ctl_got) { r = ctl_status; break; }
         if (poll_frames() < 0) { r = -102; break; }
@@ -546,8 +550,9 @@ int wifi_scan(wifi_net_t *out, int max) {
     static u8 r[1536];
     u32 bl = sizeof r;
     int e = 0;
-    for (int attempt = 0; attempt < 3; attempt++) {        /* (just after start-up the results can stay "not ready"
-                                                              (-14): the scan is run again) */
+    for (int attempt = 0; attempt < 3; attempt++) {        /* (-14 is BCME_BUFTOOSHORT: more networks than fit; the
+                                                              menu's scan, wup-menu/menu/wifi/wifi_hw.c, then scans a
+                                                              few channels at a time. This one is not used.) */
         scan_done = 0;
         on_event = scan_event;
         e = wifi_ioctl(50, p, 64, 1);                      /* WLC_SCAN */

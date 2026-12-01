@@ -16,7 +16,9 @@ TOPDIR ?= $(CURDIR)
 APP_NAME		:=	Homebrew Menu Installer
 APP_SHORTNAME		:=	Homebrew Menu Installer
 APP_AUTHOR		:=	wup-homebrew
-APP_VERSION		:=	1.0.4
+# the Homebrew Menu version this installs (what the corner shows, as the menu's own does: it read 1.0.5 while
+# installing 2.x, and people took it for the pad's version, #39)
+APP_VERSION		:=	$(shell sed -n 's/.*MENU_VERSION="\([^"]*\)".*/\1/p' $(dir $(lastword $(MAKEFILE_LIST)))../wup-menu/menu/app.cfg)
 
 include $(DEVKITPRO)/wut/share/wut_rules
 

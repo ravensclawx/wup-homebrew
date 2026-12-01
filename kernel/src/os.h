@@ -142,6 +142,10 @@ void video_off(void);                                   /* video and the camera 
 /* the scratch region: 1 MB nobody else uses (big transfers: the shell's update) */
 /* spi.c: the SPI bus (UIC, flash) */
 int spi_xfer(u32 cs, const u8 *out, u32 nout, const u8 *out2, u32 nout2, u8 *in, u32 nin);
+void spi_begin(u32 cs);                         /* a transaction in steps: the bus held, cs selected ... */
+int spi_send(const u8 *p, u32 n);
+int spi_recv(u8 *p, u32 n);                     /* (what came in while sending is flushed first) */
+void spi_end(u32 cs);                           /* ... cs released, the bus free */
 
 /* flash.c: the SPI flash (writes only in our free gap) */
 int flash_init(u8 id[3]);
@@ -158,6 +162,7 @@ extern u8 uic_report[128];
 int uic_poll(void);
 int uic_cmd_mode(u8 cmd, u8 *in, int nin, int mode);   /* diagnostics: 0 FIFO in chunks of 8, 1 DMA */                   /* refresh uic_report (command 0x07); 0 if it is good */
 void uic_lcd_power(int on);
+void uic_home_led(int level);                    /* the HOME button's light, 0..255 (0 off) */
 
 /* i2c.c: the Renesas-style controller, channel 3 (LCD panel 0x39, camera 0x21, codec 0x18) */
 void i2c_init(void);
@@ -209,3 +214,9 @@ void cam_enc_down(void);                                 /* (vdec.c's fault rese
 void cam_enc_restart(void);                              /* a new start: its first frame stands alone */
 void cam_enc_stop(void);
 extern u32 cam_enc_err, cam_enc_starts, cam_enc_kbps;
+/* nfc.c: the NFC reader (Broadcom BCM20791 on SPI), NFC-A tags (libwup's wupk.h: version 6) */
+int nfc_open(void);
+int nfc_poll(void *tag);                                /* (a wupk_nfc_tag_t) */
+int nfc_transceive(const u8 *out, int n, u8 *in, int max, int ms);
+void nfc_release(void);
+void nfc_close(void);

@@ -153,7 +153,10 @@ void i2c_init(void) {
     for (int i = 0; i < 5; i++) ch[i].addr = -1;
     /* 0x39: LCD panel driver IC (Renesas R69208 / JDI panel); device-code register 0xBF */
     static const uint8_t r69208_id[5] = { 0x01, 0x22, 0x92, 0x08, 0x00 };
-    memcpy(&devs[0x39].pages[0][0xbf], r69208_id, 5);
+    /* PANEL=panasonic: the other panel (Panasonic MN838985) LVC knows, whose ID's first word is 2 (#38) */
+    static const uint8_t mn838985_id[5] = { 0x02, 0x00, 0x00, 0x00, 0x00 };
+    const char *panel = getenv("PANEL");
+    memcpy(&devs[0x39].pages[0][0xbf], panel && !strcmp(panel, "panasonic") ? mn838985_id : r69208_id, 5);
     /* 0x21: OmniVision OV7740 camera (SCCB): PID/VER, manufacturer ID */
     devs[0x21].pages[0][0x0a] = 0x77; devs[0x21].pages[0][0x0b] = 0x42;
     devs[0x21].pages[0][0x1c] = 0x7f; devs[0x21].pages[0][0x1d] = 0xa2;

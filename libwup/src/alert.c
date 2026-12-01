@@ -94,7 +94,7 @@ static lv_obj_t *pill; static lv_timer_t *pill_timer;
 static void pill_fade(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); lv_obj_set_style_translate_y(o, (255 - v) * 10 / 255, 0); }
 static void pill_gone(lv_anim_t *a) { (void)a; if (pill) { lv_obj_delete_async(pill); pill = 0; } }
 static void pill_out(lv_timer_t *t) { (void)t; pill_timer = 0; if (pill) anim(pill, pill_fade, 255, 0, 260, pill_gone); }
-void wup_notice(const char *text, int good) {
+static void notice(const char *icon, const char *text, int sound, uint32_t ms) {
     if (pill) { lv_anim_delete(pill, pill_fade); lv_obj_delete(pill); pill = 0; }
     if (pill_timer) { lv_timer_delete(pill_timer); pill_timer = 0; }
     int dark = lv_color_brightness(lv_obj_get_style_bg_color(lv_screen_active(), 0)) < 128;
@@ -104,10 +104,12 @@ void wup_notice(const char *text, int good) {
     lv_obj_set_style_radius(pill, 26, 0); lv_obj_set_style_pad_hor(pill, 24, 0); lv_obj_set_style_pad_ver(pill, 14, 0);
     lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(pill, 12, 0); lv_obj_set_style_text_color(pill, lv_color_white(), 0);
-    lv_obj_t *i = lv_label_create(pill); lv_label_set_text(i, good ? LV_SYMBOL_OK : LV_SYMBOL_WARNING);
+    lv_obj_t *i = lv_label_create(pill); lv_label_set_text(i, icon);
     lv_obj_t *l = lv_label_create(pill); lv_label_set_text(l, text);
     lv_obj_align(pill, LV_ALIGN_BOTTOM_MID, 0, -64);    /* (above the button hints) */
-    if (wup_alert_sound && good) wup_alert_sound(1);
+    if (wup_alert_sound && sound) wup_alert_sound(1);
     anim(pill, pill_fade, 0, 255, 200, NULL);
-    pill_timer = lv_timer_create(pill_out, 1800, NULL); lv_timer_set_repeat_count(pill_timer, 1);
+    pill_timer = lv_timer_create(pill_out, ms, NULL); lv_timer_set_repeat_count(pill_timer, 1);
 }
+void wup_notice(const char *text, int good) { notice(good ? LV_SYMBOL_OK : LV_SYMBOL_WARNING, text, good, 1800); }
+void wup_notice_icon(const char *icon, const char *text) { notice(icon, text, 1, 3500); }

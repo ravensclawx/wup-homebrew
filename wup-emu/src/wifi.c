@@ -117,7 +117,7 @@ static void bp_write8(uint32_t a, uint8_t v) {
 
 /* ---------------------------------------------------------------- dongle (fake firmware) */
 #define MAXFRAMES 32
-typedef struct { uint8_t data[2048]; int len; } Frame;
+typedef struct { uint8_t data[8192 + 64]; int len; } Frame;   /* (a control answer: up to WLC_IOCTL_MAXLEN) */
 static Frame rxq[MAXFRAMES]; static int rxq_head, rxq_n;
 static int cur_pos = -1;                 /* read position within rxq[rxq_head] */
 static uint8_t tx_seq_dongle;
@@ -205,6 +205,39 @@ static void send_tsf_event(void) {
     dongle_event_data(82, dd, sizeof dd);
 }
 
+/* Scanning (WIFI_NETS=n: n networks in range, each a bss_info with ~200 bytes of IEs, as a real one has; the last,
+   "Home", is the weakest, on channel 149; WIFI_DENSE: all of them on 149). WLC_SCAN takes a channel list (wl_scan_params +64); WLC_SCAN_RESULTS answers
+   BCME_BUFTOOSHORT (-14) when the results do not fit the caller's buffer, as the radio does (#30) */
+#define SCAN_IE 200
+static const uint8_t ch5[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165 };
+static int scan_nets = -1, scan_nch, scan_pending;
+static uint8_t scan_ch[64];
+static int net_channel(int i, int n) {             /* (WIFI_DENSE: all on one channel, a crowded building's) */
+    return getenv("WIFI_DENSE") || i == n - 1 ? 149 : ch5[(i * 7) % (int)sizeof ch5];
+}
+static int scan_results(uint8_t *od, uint32_t dlen) {     /* -> status */
+    if (scan_nets < 0) scan_nets = getenv("WIFI_NETS") ? atoi(getenv("WIFI_NETS")) : 0;
+    uint32_t o = 12, count = 0;
+    for (int i = 0; i < scan_nets; i++) {
+        int c = net_channel(i, scan_nets), want = !scan_nch;
+        for (int k = 0; k < scan_nch; k++) if (scan_ch[k] == c) want = 1;
+        if (!want) continue;
+        uint32_t L = 128 + SCAN_IE;
+        if (o + L > dlen) return -14;
+        uint8_t *b = od + o; memset(b, 0, L);
+        uint32_t ver = 109; memcpy(b, &ver, 4); memcpy(b + 4, &L, 4);
+        b[8] = 0x02; b[9] = 0x11; b[13] = (uint8_t)i;
+        b[16] = 0x11;                                     /* ESS, privacy */
+        char ss[33]; snprintf(ss, sizeof ss, i == scan_nets - 1 ? "Home" : "Neighbour %02d", i);
+        b[18] = (uint8_t)strlen(ss); memcpy(b + 19, ss, b[18]);
+        b[72] = (uint8_t)c; b[73] = 0x1b;
+        int16_t rssi = (int16_t)(i == scan_nets - 1 ? (getenv("WIFI_HOME_STRONG") ? -30 : -85) : -40 - i); memcpy(b + 78, &rssi, 2);
+        o += L; count++;
+    }
+    uint32_t ver = 109; memcpy(od, &o, 4); memcpy(od + 4, &ver, 4); memcpy(od + 8, &count, 4);
+    return 0;
+}
+
 /* answer a CDC ioctl */
 static void dongle_ioctl(const uint8_t *p, int len) {
     uint32_t cmd, dlen, flags;
@@ -212,8 +245,9 @@ static void dongle_ioctl(const uint8_t *p, int len) {
     const uint8_t *data = p + 16;
     int avail = len - 16; if (avail < 0) avail = 0;
     bool set = flags & 2;
-    static uint8_t out[1600];
-    if (dlen > 1500) dlen = 1500;
+    static uint8_t out[16 + 8192];
+    if (dlen > 8192) dlen = 8192;                     /* (the firmware's WLC_IOCTL_MAXLEN; the host sends only the
+                                                         first ~1.5 KB of a get, as dhd does: its length is the room) */
     memset(out, 0, 16 + dlen);
     memcpy(out, p, 16);
     uint8_t *od = out + 16;
@@ -228,11 +262,23 @@ static void dongle_ioctl(const uint8_t *p, int len) {
         switch (cmd) {
         case 0: { uint32_t m = 0x14e46c77; memcpy(od, &m, 4); break; }      /* WLC_GET_MAGIC */
         case 1: { uint32_t v = 1; memcpy(od, &v, 4); break; }               /* WLC_GET_VERSION */
+        case 51: { int st = scan_results(od, dlen); if (st) { memcpy(out + 12, &st, 4); dongle_send(0, out, 16 + dlen); return; } break; }
+        case 217: {                                       /* WLC_GET_VALID_CHANNELS: {count, channels} */
+            uint32_t n = sizeof ch5; if (dlen < 4 + 4 * n) break;
+            memcpy(od, &n, 4); for (uint32_t i = 0; i < n; i++) { uint32_t c = ch5[i]; memcpy(od + 4 + 4 * i, &c, 4); }
+            break;
+        }
         case 262:
             if (!strcmp(name, "cur_etheraddr")) memcpy(od, mac, 6);
             else if (!strcmp(name, "ver")) strcpy((char *)od, "wl0: emulated 4.219.233.0");
             break;
         }
+    }
+    if (set && cmd == 50 && avail >= 68) {           /* WLC_SCAN: the channels asked for (none: all) */
+        uint32_t cn; memcpy(&cn, data + 64, 4); cn &= 0xffff;
+        scan_nch = 0;
+        for (uint32_t k = 0; k < cn && k < sizeof scan_ch && 68 + 2 * (int)k + 1 < avail; k++) scan_ch[scan_nch++] = data[68 + 2 * k];
+        scan_pending = 20000;
     }
     if (set && cmd == 26 && avail >= 36) {         /* WLC_SET_SSID: join. SSID "WiiU" + console MAC in hex */
         uint32_t sl; memcpy(&sl, data, 4);
@@ -278,6 +324,7 @@ static void dongle_rx_frame(const uint8_t *f, int n) {
 
 void net_poll(void);
 static void dongle_tick(void) {
+    if (scan_pending && !--scan_pending) dongle_event(26, 0, 0, 0);   /* WLC_E_SCAN_COMPLETE */
     if (join_pending && !--join_pending) {
         /* Successful WPA2-PSK join. The firmware's handler (LVC 0x1d7cc) sets one flag bit per event:
            ASSOC bit0, LINK bit2, SET_SSID bit1 / JOIN bit3 (only after LINK), PSK_SUP keyed bit4 (only after

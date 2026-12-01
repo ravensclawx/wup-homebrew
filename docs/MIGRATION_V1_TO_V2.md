@@ -81,3 +81,28 @@ Software Update on the pad checks **this fork's** GitHub Releases
 upstream release would flash a menu without Network Storage. Fork releases
 are tagged `v2.0.1-netfs.N` and ship `wup-homebrew-update.zip` built by
 `python3 wup-menu/tools/mkrelease.py`.
+
+## Upstream v2.3.2 merge (integration branch `integration/raven-v2.3.2`)
+
+Fork version: **2.3.2-netfs.1**. Upstream changes integrated: NFC reader
+(`wupk` v6, `libwup/src/nfc.c`, `libwup/examples/nfc`), HOME-button LED
+(`wup_home_led`, `wupk` v7), LCD improvements, WUPK ABI **v8**, Wi-Fi ioctl
+GET responses up to 8 KB, scan fallback by channel groups, Wi-Fi emulator
+improvements, littlefs readiness checks (`wup_fs_ok()`), flash migration
+for filesystems misplaced by ≤2.2.0 (EEPROM selector fix 0x1256→0x1356;
+`copy_tree` preserves every file, fork config included), HTTPS/LVGL/
+installer improvements, app handoff update flags (`WUP_HO_UPD_*`).
+
+NetFS-specific decisions:
+
+- **WUPK ABI**: upstream's v6 (NFC) and v7 (HOME LED) kept as-is;
+  the fork's `wifi_country` moved to **version 8**, appended last — the
+  table only grows at its end, so apps built against ≤v7 kernels (e.g.
+  existing WUP ThinClient binaries using video/input/audio, all ≤v5)
+  remain compatible. `wifi_hw.c` checks `version >= 8`.
+- **`sys.c`**: upstream's `wup_fs_ok()` readiness checks apply to littlefs
+  ops only; `/net` paths dispatch before the check so NetFS never waits
+  for the flash.
+- **`wupbuild.py` LIB**: both `nfc.c` (upstream) and `netfs.c` (fork).
+- Flash migration copies the whole littlefs tree — `/config/netfs` and
+  menu settings survive a misplaced-filesystem move.

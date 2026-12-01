@@ -12,7 +12,8 @@ Apps are plain C against familiar APIs, on standard, maintained open-source libr
 | GUI | `<lvgl.h>` | [LVGL](https://lvgl.io) 9 |
 | Threads | `<pthread.h>`, `<semaphore.h>` | the wup-homebrew kernel's tasks and semaphores |
 | Network | `<sys/socket.h>`, `<netdb.h>`, `<poll.h>` | [lwIP](https://savannah.nongnu.org/projects/lwip/)'s sockets |
-| The pad | `wup.h`: screen (double buffered), buttons, sticks, touch, 48 kHz audio, rumble, brightness, microphone | the kernel's drivers (`include/wupk.h`) |
+| The pad | `wup.h`: screen (double buffered), buttons, sticks, touch, 48 kHz audio, rumble, brightness, microphone, camera, NFC (amiibo and other NFC-A tags) | the kernel's drivers (`include/wupk.h`) |
+| The menu's look | `wup_kit.h` (`kit = yes`): bars, rows, alerts, the on-screen keyboard (`kit_ask_text`) | LVGL |
 
 Only the hardware glue is written here (the drivers are the kernel's) and the host tools.
 
@@ -25,7 +26,7 @@ Only the hardware glue is written here (the drivers are the kernel's) and the ho
 | `config/` | LVGL's and lwIP's options |
 | `fonts/` | Inter (SIL OFL 1.1) in the formats the runtime uses |
 | `tools/` | build, send, log, debug; the library builds |
-| `examples/` | `hello`: the smallest app |
+| `examples/` | `hello`: the smallest app; `nfc`: NFC Reader (a tag's type and UID; NTAG and amiibo read whole) |
 | `tests/` | apps that check the runtime: `sdk`, `lvgl`, `exec`, `kernel`, `pthread`, `sockets` |
 | `docs/` | [writing apps](docs/apps.md) |
 | `third_party/` | fetched by the builds, not in git |

@@ -8,7 +8,13 @@
  *
  * The panel (Renesas R69208 on I2C channel 3, address 0x39; LVC "[LCD] JDI R69208 Initialize"): 0xB0 02 / 0xB0 03
  * open and close its manufacturer commands, 0xBB 08 PWM 01 00 sets the backlight (PWM 0..255; LVC's boot value 0x7A),
- * 0xB8 the backlight control, 0x28 / 0x29 display off / on (MIPI DCS). The UIC switches the LCD's power (12 xx). */
+ * 0xB8 the backlight control, 0x28 / 0x29 display off / on (MIPI DCS). The UIC switches the LCD's power (12 xx).
+ *
+ * Some pads have the other panel LVC knows, "[LCD] Panasonic MN838985 Initialize" (#38): LVC reads the ID (B0 02, register
+ * 0xBF, 5 bytes, B0 03) and picks the driver by its first word, 0x08922201 JDI, 2 Panasonic. The Panasonic panel speaks
+ * its own commands: 05 00 00 01 PWM the backlight, 02 00 / 02 01 display off / on, and before display-on 0B AA (unlock),
+ * 20 00 04 04 01 FF 00 06 (its settings), 17 00, 0B 00 (lock). (LVC 7677 traced in wup-emu with PANEL=panasonic, start
+ * and power-off.) Sent the JDI commands it stays dark: the backlight never comes on. */
 #include "os.h"
 #include "fw_init.h"
 
@@ -21,10 +27,47 @@ static void panel(const u8 *p, int n) {
     int e = i2c_write(0x39, p, n);
     if (e) klog("lcd: panel command %02x failed (%d)\n", p[0], e);
 }
+enum { PANEL_JDI, PANEL_PANASONIC };
+static int panel_kind = PANEL_JDI;
+
+/* which panel: its ID as LVC reads it; anything not Panasonic is driven as the JDI (as before #38) */
+static void panel_identify(void) {
+    static const u8 open[] = { 0xb0, 0x02 }, close[] = { 0xb0, 0x03 };
+    u8 id[6] = { 0 };
+    panel(open, 2);
+    int e = i2c_read(0x39, 0xbf, id, 6);                  /* (all 6 bytes, as LVC reads them: read 5 on a JDI pad and
+                                                             the panel never showed a picture, 2026-11-30) */
+    panel(close, 2);
+    u32 w = id[0] | id[1] << 8 | (u32)id[2] << 16 | (u32)id[3] << 24;
+    panel_kind = !e && w == 2 ? PANEL_PANASONIC : PANEL_JDI;
+    klog("lcd: panel id %02x %02x %02x %02x %02x (%d): %s\n", id[0], id[1], id[2], id[3], id[4], e,
+         panel_kind == PANEL_PANASONIC ? "Panasonic MN838985" : "JDI R69208");
+}
 static void panel_backlight(int pwm) {
+    if (panel_kind == PANEL_PANASONIC) {
+        u8 bl[] = { 0x05, 0x00, 0x00, 0x01, (u8)pwm };
+        panel(bl, 5);
+        return;
+    }
     static const u8 open[] = { 0xb0, 0x02 }, close[] = { 0xb0, 0x03 };
     u8 bb[] = { 0xbb, 0x08, (u8)pwm, 0x01, 0x00 };
     panel(open, 2); panel(bb, 5); panel(close, 2);
+}
+static void panel_display(int on) {
+    static const u8 jdi_off[] = { 0x28 }, jdi_on[] = { 0x29 }, pana_off[] = { 0x02, 0x00 }, pana_on[] = { 0x02, 0x01 };
+    if (panel_kind == PANEL_PANASONIC) panel(on ? pana_on : pana_off, 2);
+    else panel(on ? jdi_on : jdi_off, 1);
+}
+/* the panel's settings before display-on, as LVC writes them */
+static void panel_settings(void) {
+    if (panel_kind == PANEL_PANASONIC) {
+        static const u8 unlock[] = { 0x0b, 0xaa }, s20[] = { 0x20, 0x00, 0x04, 0x04, 0x01, 0xff, 0x00, 0x06 },
+                        s17[] = { 0x17, 0x00 }, lock[] = { 0x0b, 0x00 };
+        panel(unlock, 2); panel(s20, 8); panel(s17, 2); panel(lock, 2);
+        return;
+    }
+    static const u8 open[] = { 0xb0, 0x02 }, close[] = { 0xb0, 0x03 }, b8[] = { 0xb8, 0x00, 0x18, 0x01, 0x04, 0x40 };
+    panel(open, 2); panel(b8, 6); panel(close, 2);
 }
 
 /* a pin as an output (0xC200 low, 0xC300 high): LVC's GPIO driver, 0xa0b0 (configure low) and 0xa1aa (set) */
@@ -36,9 +79,6 @@ static void pin_pulse(u32 reg, u32 low_ms) {
 
 /* in LVC's order (the stock boot, 0.30-0.56 s; the emulator I2C_LOG / MMIOTRACE) */
 void lcd_init(int pwm, int panel_setup) {
-    static const u8 open[] = { 0xb0, 0x02 }, close[] = { 0xb0, 0x03 }, off[] = { 0x28 }, on[] = { 0x29 };
-    static const u8 b8[] = { 0xb8, 0x00, 0x18, 0x01, 0x04, 0x40 };
-
     fw_replay(fw_display, fw_display_n);
 
     LCD(0x74) = FB0_ADDR;                                 /* the UI layer, as LVC 0x174a2 sets its own */
@@ -53,7 +93,7 @@ void lcd_init(int pwm, int panel_setup) {
     LCD(0x284) = 7;
     irq_attach(22, 4, vblank);
 
-    if (!panel_setup) { LCD(0x80) |= 0x10; return; }
+    if (!panel_setup) { panel_identify(); LCD(0x80) |= 0x10; return; }
 
     /* The panel as the stock firmware starts it (traced in the emulator, LVC 7677): out of reset at 0.305 s, its ID
        read and the backlight set at 0.32 s, display off at 0.432 s and at once the LCD's power off (UIC 12 00), then
@@ -70,16 +110,17 @@ void lcd_init(int pwm, int panel_setup) {
         st = i2c_probe(0x39, &err, &bus);
     }
     klog("lcd: panel %s (status %x)\n", st >= 0 && (st & 4) ? "answers" : "does not answer", (u32)st);
-    panel_backlight(pwm);                                 /* "[LCD] JDI R69208 Initialize" (LVC 0.32 s) */
+    panel_identify();                                     /* (LVC 0.32 s: the ID, then "[LCD] ... Initialize") */
+    panel_backlight(pwm);
     pin_pulse(0xf000511cu, 5);                            /* LVC 0.322 s (the camera's reset, inferred) */
     REG(0xf0005114u) = 0xc200; REG(0xf0005118u) = 0xc200; /* LVC 0.338 s: rumble off, and its neighbour */
     delay_ms(90);                                         /* (LVC sets the camera up here: display off at 0.432 s) */
-    panel(off, 1);
+    panel_display(0);
     uic_lcd_power(0);                                     /* LVC 0.433 s: the LCD's power off ... */
     delay_ms(25);                                         /* (LVC sets the sound codec up meanwhile) */
     panel_backlight(pwm);
-    panel(open, 2); panel(b8, 6); panel(close, 2);
-    panel(on, 1);
+    panel_settings();
+    panel_display(1);
     uic_lcd_power(1);                                     /* ... and on again after the display-on (LVC ~0.46 s) */
     for (int i = 0; i < 4; i++) lcd_wait_vblank();
     LCD(0x80) |= 0x10;                                    /* the picture layer last (LVC 0.605 s) */
@@ -91,18 +132,20 @@ void lcd_backlight(int pwm) { panel_backlight(pwm); }
    its power-off): black, the panel's display off and asleep, then the LCD's power. A panel that loses its power with
    a picture on it keeps a ghost of that picture into the next power-on (seen on the pad 2026-11-26) */
 void lcd_off(void) {
-    static const u8 off[] = { 0x28 }, sleep_in[] = { 0x10 };
+    static const u8 sleep_in[] = { 0x10 };
     u32 top = LCD(0x200 + 4 * 32) & 0x1ff;                /* the brightness now (256: full), faded to black in 18 frames */
     for (int f = 17; f >= 0; f--) {
         for (u32 i = 0; i <= 32; i++) LCD(0x200 + 4 * i) = (i * 8 * top / 256) * (u32)f / 18;
         lcd_wait_vblank();
     }
     lcd_wait_vblank();
-    panel(off, 1);
+    panel_display(0);
     lcd_wait_vblank(); lcd_wait_vblank();
-    panel(sleep_in, 1);
-    klog("power off: panel asleep\n");
-    delay_ms(120);                                        /* (MIPI: sleep-in takes up to 120 ms) */
+    if (panel_kind == PANEL_JDI) {                        /* (LVC sends the Panasonic panel no sleep-in, only 02 00) */
+        panel(sleep_in, 1);
+        klog("power off: panel asleep\n");
+        delay_ms(120);                                    /* (MIPI: sleep-in takes up to 120 ms) */
+    }
     uic_lcd_power(0);
     klog("power off: LCD power off\n");
     delay_ms(20);

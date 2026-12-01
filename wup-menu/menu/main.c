@@ -9,6 +9,7 @@
 #include "netshare.h"
 #include "wup_hw.h"
 #include "wupfmt.h"
+#include "fs.h"
 
 WUP_APP("Homebrew Menu");
 menu_t M;
@@ -30,7 +31,7 @@ static void share_load(void) {
 }
 void menu_share_save(void) {
     share_cfg.auth = (uint8_t)M.share_auth;
-    if (M.share_pass_set) { share_cfg.magic = SHR1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/sharing", &share_cfg, sizeof share_cfg); }
+    if (M.share_pass_set && fs_ok()) { share_cfg.magic = SHR1; lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/sharing", &share_cfg, sizeof share_cfg); }
     ftpd_set_auth(M.share_auth && M.share_pass_set, share_cfg.hash);
 }
 void menu_share_password(const char *pw) { ftpd_hash(pw, share_cfg.hash); M.share_pass_set = 1; M.share_auth = 1; menu_share_save(); }
@@ -171,7 +172,7 @@ const char *menu_start(const char *path) {
 }
 static void handoff_fill(void) {                     /* what the loader reads as the menu ends (menu_start's tail) */
     volatile wup_handoff_t *pb = WUP_HANDOFF;
-    pb->flags = (radio_ready ? WUP_HO_RADIO_READY : 0) | (M.ip[0] ? WUP_HO_WIFI_JOINED : 0);
+    pb->flags = (radio_ready ? WUP_HO_RADIO_READY : 0) | (M.ip[0] ? WUP_HO_WIFI_JOINED : 0) | ui_updates();
     pb->menu_sel = (uint32_t)ui_selected();
     pb->light = (uint8_t)(M.cfg.brightness * 10 + 1);
     pb->ui = (uint8_t)(WUP_UI_SET | (M.cfg.light ? 0 : WUP_UI_DARK) | (M.cfg.sound_off ? WUP_UI_QUIET : 0) | (clock_24h() ? WUP_UI_24H : 0));
@@ -281,7 +282,12 @@ int main(void) {
     sys_power(&M.power);
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
-    ui_start(resumed ? (int)pb->menu_sel : 0);
+    ui_start(resumed ? (int)pb->menu_sel : 0, resumed ? pb->flags : 0);
+    if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the
+                                                          pad uses: moved this start, libwup/src/fs.c) */
+        wup_alert("Apps Moved to a Safe Place",
+                  "An earlier version kept apps where the GamePad's own screens are stored. If Quick Start or the GamePad's own "
+                  "screens don't work, change the Wii U's language in System Settings, then change it back.", "OK", NULL, NULL, 0);
     while (!leaving) {
         wup_lvgl_run(10);
         autojoin_step();

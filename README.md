@@ -39,25 +39,42 @@ with the version 1 installer first, then install version 2.
 After that, Settings > System > Software Update keeps it current. Also over UART or, on a pad running the Homebrew
 Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 
+### Something wrong?
+
+- **Quick Start says "preparing", or the GamePad's own screens look wrong** after using 2.2.0 or older: on some
+  GamePads those versions kept apps where the GamePad's own language data is stored. Update to 2.2.1 or later: it
+  moves your apps to a safe place (it tells you once). Then, on the Wii U, change the language in System Settings and
+  change it back, which writes the GamePad's language data again.
+- **Black screen with sound**, **red screen**, or **an empty Wi-Fi list** on 2.x: fixed in 2.2.1. Update with the
+  installer on the Wii U, since Software Update needs a working screen.
+- Still stuck? [Open an issue](https://github.com/ravensclawx/wup-homebrew/issues) with your GamePad's region and,
+  if you can, a photo of the screen. A red screen is a crash we can trace.
+
 ## What's here
 
 | Folder | What |
 |---|---|
-| [`kernel`](kernel) | the wup-homebrew kernel: scheduler, the pad's drivers, the services apps use |
+| [`kernel`](kernel) | the wup-homebrew kernel: scheduler, the pad's drivers (NFC among them), the services apps use |
 | [`libwup`](libwup) | the SDK: the runtime every app is built on (C library, LVGL, threads, sockets, the pad's hardware), the `.wup` app format, and the tools to build, send and debug apps |
 | [`wup-menu`](wup-menu) | the early hook, the Homebrew Menu (with its App Store and Software Update), and the install tools (UART, Wi-Fi) |
 | [`wup-menu-installer`](wup-menu-installer) | the Homebrew Menu Installer: a Wii U app that installs through the GamePad's own firmware update |
 | [`wup-emu`](wup-emu) | the GamePad emulator, running the real boot ROM and flash of your own pad |
 
+Why it is one repository, which folder to change, and how to make an app in its own: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Apps
 
 Apps come to the GamePad through the App Store, from any repositories you add, or over File Sharing (FTP):
 
-- [WUP Stream](https://github.com/ravensclawx/wup-stream) (from its repository for now: not in the App Store): the
-  GamePad as a wireless screen and controller for your computer: picture, sound, every input, the microphone and the camera.
 - [RetroArch](https://github.com/ravensclawx/wup-retroarch): RetroArch 1.19.1 with its menu, and its cores loaded as
   it runs: Gambatte (Game Boy, Game Boy Color) and QuickNES (NES).
 - [Doom](https://github.com/ravensclawx/wup-doom): the shareware episode, with the original OPL music.
+- [melonDS](https://github.com/ravensclawx/wup-melonds), [Azahar](https://github.com/ravensclawx/wup-azahar) and
+  [Cemu](https://github.com/ravensclawx/wup-cemu): the GamePad as the DS's or the 3DS's touch screen, or as the Wii U's
+  own GamePad, with the emulator running on your computer (wup-melonds, wup-azahar or wup-cemu, from each one's releases).
+  Azahar and Cemu take amiibo from the GamePad's own NFC touchpoint.
+- [Amiibo Manager](https://github.com/ravensclawx/wup-amiibo-manager): back up amiibo, and write them to blank NTAG215
+  tags, with the GamePad's NFC touchpoint.
 
 [WUP Boy](https://github.com/ravensclawx/wup-boy) (Game Boy games) is archived: RetroArch plays them now.
 

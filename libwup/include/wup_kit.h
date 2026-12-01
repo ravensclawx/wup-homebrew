@@ -30,3 +30,9 @@ void kit_outcome(lv_obj_t *list, const char *title, const char *line);   /* a ti
 lv_obj_t *kit_bar(lv_obj_t *list);           /* a progress bar under kit_busy (0..100) */
 void kit_click(void);
 int kit_dark(void);
+
+/* A keyboard on a screen of its own (as the Homebrew Menu's): the title, the text, the keys. A on a key types it; the
+   GamePad's buttons type too, each shown on its key: B deletes (with nothing typed: back), Y a space, X capitals, -
+   symbols, L and R move through the text, + done. done(text) runs once the keyboard has gone (the screen before is
+   back); B with nothing typed leaves without it. text: what is there to start with (or NULL); max: its length */
+void kit_ask_text(const char *title, const char *hint, const char *text, int max, void (*done)(const char *text));

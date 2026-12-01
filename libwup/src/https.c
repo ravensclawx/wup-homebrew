@@ -132,6 +132,67 @@ static const struct phr_header *find(const struct phr_header *h, size_t n, const
     return 0;
 }
 
+/* ---- the clock for certificates (#29, #18). The pad keeps no date; SNTP (UDP 123) sets it, but some networks block
+   NTP, and until it answers time() is 1970, every certificate "not yet valid" and the App Store "not secure". So:
+   a date from a plain HTTP response's Date header when the time is not known (unauthenticated, like SNTP itself), and
+   never a date before this file was built, which no valid certificate needs */
+static int64_t days_from_civil(int y, unsigned m, unsigned d) {   /* (Howard Hinnant's algorithm: days since 1970-01-01) */
+    y -= m <= 2;
+    int era = (y >= 0 ? y : y - 399) / 400;
+    unsigned yoe = (unsigned)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (int64_t)era * 146097 + (int64_t)doe - 719468;
+}
+static int month_of(const char *m) {
+    static const char names[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    for (int i = 0; i < 12; i++) if (!strncmp(m, names + 3 * i, 3)) return i + 1;
+    return 0;
+}
+static time_t built(void) {                            /* __DATE__: "Nov 30 2026" */
+    static const char d[] = __DATE__;
+    int mo = month_of(d), day = atoi(d + 4), y = atoi(d + 7);
+    return mo ? (time_t)(days_from_civil(y, (unsigned)mo, (unsigned)day) * 86400) : 0;
+}
+time_t wup__http_date_parse(const char *v, size_t n) {   /* "Sun, 30 Nov 2026 14:02:03 GMT" (RFC 9110's IMF-fixdate) */
+    char b[40]; if (n >= sizeof b) n = sizeof b - 1;
+    memcpy(b, v, n); b[n] = 0;
+    char *p = strchr(b, ',');
+    if (!p || strlen(p) < 22) return 0;
+    int day = atoi(p + 2), mo = month_of(p + 5), y = atoi(p + 9), hh = atoi(p + 14), mm = atoi(p + 17), ss = atoi(p + 20);
+    if (!mo || day < 1 || day > 31 || y < 2000 || hh > 23 || mm > 59 || ss > 60) return 0;
+    return (time_t)(days_from_civil(y, (unsigned)mo, (unsigned)day) * 86400 + hh * 3600 + mm * 60 + ss);
+}
+static void http_date(void) {
+    static const char *const hosts[] = { "connectivitycheck.gstatic.com", "captive.apple.com" };
+    for (unsigned h = 0; h < sizeof hosts / sizeof hosts[0] && !wup_time_known(); h++) {
+        if (tcp_open(hosts[h], 80)) continue;
+        char req[160], buf[1024]; size_t have = 0;
+        int n = snprintf(req, sizeof req, "HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: wup-homebrew\r\nConnection: close\r\n\r\n", hosts[h]);
+        if (low_write(0, (const unsigned char *)req, (size_t)n) == n) {
+            for (int k; have < sizeof buf - 1 && (k = low_read(0, (unsigned char *)buf + have, sizeof buf - 1 - have)) > 0;) {
+                have += (size_t)k;
+                int minor, code; const char *msg; size_t ml; struct phr_header hs[24]; size_t nh = 24;
+                if (phr_parse_response(buf, have, &minor, &code, &msg, &ml, hs, &nh, 0) <= 0) continue;
+                const struct phr_header *d = find(hs, nh, "Date");
+                time_t t = d ? wup__http_date_parse(d->value, d->value_len) : 0;
+                if (t >= built()) { wup_time_set((int64_t)t, 0); wup_log("[net] the time from an HTTP Date header\n"); }
+                break;
+            }
+        }
+        tcp_close();
+    }
+}
+
+/* the menu: the time when SNTP has not answered (NTP blocked); blocks up to a few seconds. 1: the time is known */
+int wup_https_time(void) {
+    if (wup_time_known()) return 1;
+    void (*was)(void) = idle; int t = timeout;
+    idle = 0; timeout = 3000;
+    http_date();
+    idle = was; timeout = t;
+    return wup_time_known();
+}
+
 #define HEAD_MAX 8192
 int wup_https_get(const char *url, const wup_https_opts *o, wup_https_body_fn body, void *arg) {
     static const wup_https_opts none;
@@ -146,6 +207,7 @@ int wup_https_get(const char *url, const wup_https_opts *o, wup_https_body_fn bo
     unsigned char *iobuf = malloc(BR_SSL_BUFSIZE_MONO);       /* (half duplex: a request, then its response) */
     if (!where || !head || !iobuf) { free(where); free(head); free(iobuf); return WUP_HTTPS_ENOMEM; }
     snprintf(where, 1024, "%s", url);
+    if (!wup_time_known()) http_date();               /* (before the request's own socket: they share sock) */
     for (int hop = 0; hop < 6; hop++) {
         char host[256]; int port; const char *path;
         if (split(where, host, sizeof host, &port, &path)) { status = WUP_HTTPS_EURL; break; }
@@ -154,7 +216,8 @@ int wup_https_get(const char *url, const wup_https_opts *o, wup_https_body_fn bo
         if (r) { status = r; break; }
         /* TLS: the profile, the roots, the clock (days since year 0); then the request */
         profile(tas, ntas);
-        time_t now = time(NULL);
+        time_t now = time(NULL), oldest = built();
+        if (now < oldest) now = oldest;
         br_x509_minimal_set_time(&xc, (uint32_t)(now / 86400 + 719528), (uint32_t)(now % 86400));
         br_ssl_engine_set_buffer(&sc.eng, iobuf, BR_SSL_BUFSIZE_MONO, 0);
         uint8_t s[32]; seed(s); br_ssl_engine_inject_entropy(&sc.eng, s, sizeof s); memset(s, 0, sizeof s);

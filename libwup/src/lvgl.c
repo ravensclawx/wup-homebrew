@@ -114,3 +114,24 @@ void wup_lvgl_run(int ms) {
     uint32_t t0 = tick();
     do { lv_timer_handler(); wup_sleep(2); } while ((int)(tick() - t0) < ms);
 }
+
+/* the rounded mask for icons (wup_round_icon): A8, WUP_ICON square, its corners smoothed over a pixel */
+#include "wupfmt.h"
+void wup_round_icon(lv_obj_t *im) {
+    static uint8_t px[WUP_ICON * WUP_ICON];
+    static lv_image_dsc_t mask;
+    if (!mask.data) {
+        const float r = WUP_ICON_RADIUS, s = WUP_ICON;
+        for (int y = 0; y < WUP_ICON; y++) for (int x = 0; x < WUP_ICON; x++) {
+            float fx = x + 0.5f, fy = y + 0.5f;
+            float cx = fx < r ? r : fx > s - r ? s - r : fx, cy = fy < r ? r : fy > s - r ? s - r : fy;
+            float d = __builtin_sqrtf((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+            float a = r + 0.5f - d; a = a < 0 ? 0 : a > 1 ? 1 : a;
+            px[y * WUP_ICON + x] = (uint8_t)(a * 255 + 0.5f);
+        }
+        mask.header.magic = LV_IMAGE_HEADER_MAGIC; mask.header.cf = LV_COLOR_FORMAT_A8;
+        mask.header.w = mask.header.h = WUP_ICON; mask.header.stride = WUP_ICON;
+        mask.data = px; mask.data_size = sizeof px;
+    }
+    lv_obj_set_style_bitmap_mask_src(im, &mask, 0);
+}

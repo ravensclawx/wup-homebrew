@@ -8,7 +8,18 @@
 
 #define WUPK_PTR     0x00000080u
 #define WUPK_MAGIC   0x4b505557u                 /* "WUPK" */
-#define WUPK_VERSION 6
+#define WUPK_VERSION 8
+
+/* a tag the NFC reader found (version 6): as the controller reports it (NCI RF_INTF_ACTIVATED_NTF) */
+typedef struct {
+    uint8_t protocol;                            /* NCI: 1 Type 1, 2 Type 2 (NTAG, MIFARE Ultralight, amiibo), 3 Type 3
+                                                    (FeliCa), 4 ISO-DEP, 0x80 MIFARE Classic */
+    uint8_t tech;                                /* NCI technology and mode: 0x00 NFC-A, 0x01 NFC-B, 0x02 NFC-F poll */
+    uint8_t uid_len;                             /* 4, 7 or 10 (NFC-A) */
+    uint8_t sak;                                 /* NFC-A SEL_RES */
+    uint8_t atqa[2];                             /* NFC-A SENS_RES */
+    uint8_t uid[10];
+} wupk_nfc_tag_t;
 
 typedef struct wupk {
     uint32_t magic, version;
@@ -93,7 +104,22 @@ typedef struct wupk {
     void (*cam_enc_close)(void);
     /* (version 5) */
     int (*flash_erase64k)(uint32_t addr);         /* a 64 KB block (aligned): ~0.7 s, where 16 erase4k take ~3.8 s */
-    /* (version 6) */
+    /* version 6: NFC, the reader under the screen's lower left (Broadcom BCM20791 on SPI; its patch comes from Nintendo's
+       bank, as the Wi-Fi radio's firmware does). Off again whenever an app ends. NFC-A tags. */
+    int (*nfc_open)(void);                       /* the reader on (its patch downloaded: up to ~2 s): 0, or < 0 */
+    int (*nfc_poll)(wupk_nfc_tag_t *tag);        /* looks for a tag: 1 one is there (*tag), 0 none yet, < 0 off */
+    int (*nfc_transceive)(const uint8_t *out, int n, uint8_t *in, int max, int ms);
+                                                 /* a command to the tag (its CRC added; Type 2: READ 30, FAST_READ 3A,
+                                                    WRITE A2, PWD_AUTH 1B, READ_SIG 3C...): the answer's length, or < 0
+                                                    (-2 the tag is gone, -3 no answer in ms, -4 an RF error) */
+    void (*nfc_release)(void);                   /* done with this tag: nfc_poll finds the next (or the same again) */
+    void (*nfc_close)(void);                     /* the reader off */
+    /* version 7: the HOME button's light (the power chip's; off again whenever an app ends, and at power-off). Also: from
+       this version the kernel sends multi-byte uic() commands with the power chip's pauses; before it, they put the
+       chip out of step (no buttons) */
+    void (*home_led)(int level);                 /* 0 off .. 255 */
+    /* (fork) version 8: appended after upstream's version 7 so the table only ever grows at its end.
+       Apps built against an upstream kernel (version <= 7) never reach it; ours check version >= 8. */
     int (*wifi_country)(const char *cc);          /* the regulatory country for the next radio bring-up (2 letters,
                                                     e.g. "DE"); it matters at WLC_UP, so a change applies from the
                                                     next bring-up. Default "DE" (the v1 menu's proven domain) */

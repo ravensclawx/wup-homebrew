@@ -10,6 +10,8 @@
 4. EMU_FLASH_OUT: the dump as a Wii U install leaves it: the new firmware in Product2, the bank selector on it, the
    gap (0x10000-0xFFFFF) blank as on a pad that never had homebrew. Boot it in the emulator holding A."""
 import os, struct, subprocess, sys, zlib
+import time
+os.environ.setdefault('SOURCE_DATE_EPOCH', str(int(time.time())))   # (one stamp for every slot this test makes: the bundle is built twice, seconds apart)
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 WUPMENU = os.environ.get('WUPMENU') or os.path.join(os.path.dirname(ROOT), 'wup-menu')
 sys.path.insert(0, os.path.join(WUPMENU, 'tools'))

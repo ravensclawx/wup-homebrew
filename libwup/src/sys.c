@@ -63,7 +63,6 @@ static int slot(int fd) {
 }
 int open(const char *path, int flags, ...) {
     char b[192]; int i = 0, lf, acc = flags & O_ACCMODE;
-    if (!wup_fs_ok()) { errno = EIO; return -1; }
     const char *rp = full(path, b, sizeof b);
     while (i < NFILES && files[i].used) i++;
     if (i == NFILES) { errno = EMFILE; return -1; }
@@ -74,6 +73,7 @@ int open(const char *path, int flags, ...) {
         if (flags & O_APPEND) netfs_seek(h, 0, SEEK_END);
         return FD_FILES + i;
     }
+    if (!wup_fs_ok()) { errno = EIO; return -1; }      /* littlefs only: /net does not wait for the flash */
     if (acc != O_RDONLY) fs__used_refresh();          /* (a write: fs.c erases what is free 64 KB at a time) */
     lf = (acc == O_RDONLY ? LFS_O_RDONLY : acc == O_WRONLY ? LFS_O_WRONLY : LFS_O_RDWR) | (flags & O_CREAT ? LFS_O_CREAT : 0)
        | (flags & O_TRUNC ? LFS_O_TRUNC : 0) | (flags & O_APPEND ? LFS_O_APPEND : 0) | (flags & O_EXCL ? LFS_O_EXCL : 0);
@@ -152,6 +152,7 @@ int stat(const char *path, struct stat *st) {
         fill64(st, dir, sz);
         return 0;
     }
+    if (!wup_fs_ok()) { errno = EIO; return -1; }
     int r = lfs_stat(&fs_lfs, rp, &i);
     if (r) return lfs_fail(r);
     fill(st, i.type == LFS_TYPE_DIR, i.size);
@@ -171,13 +172,14 @@ int fstat(int fd, struct stat *st) {
 }
 int isatty(int fd) { return fd < 3; }
 static int net_ro(const char *path) { if (netfs_path(path)) { errno = EROFS; return 1; } return 0; }
-int unlink(const char *path) { char b[192]; const char *rp = full(path, b, sizeof b); if (netfs_path(rp)) { return netfs_delete(rp) ? (errno = netfs_errno(), -1) : 0; } if (net_ro(rp)) return -1; int r = lfs_remove(&fs_lfs, rp); return r ? lfs_fail(r) : 0; }
+int unlink(const char *path) { char b[192]; const char *rp = full(path, b, sizeof b); if (netfs_path(rp)) { return netfs_delete(rp) ? (errno = netfs_errno(), -1) : 0; } if (net_ro(rp)) return -1; if (!wup_fs_ok()) { errno = EIO; return -1; } int r = lfs_remove(&fs_lfs, rp); return r ? lfs_fail(r) : 0; }
 int rmdir(const char *path) { return unlink(path); }
-int mkdir(const char *path, mode_t mode) { char b[192]; const char *rp = full(path, b, sizeof b); (void)mode; if (net_ro(rp)) return -1; int r = lfs_mkdir(&fs_lfs, rp); return r ? lfs_fail(r) : 0; }
+int mkdir(const char *path, mode_t mode) { char b[192]; const char *rp = full(path, b, sizeof b); (void)mode; if (net_ro(rp)) return -1; if (!wup_fs_ok()) { errno = EIO; return -1; } int r = lfs_mkdir(&fs_lfs, rp); return r ? lfs_fail(r) : 0; }
 int rename(const char *from, const char *to) {
     char a[192], b[192];
     const char *ra = full(from, a, sizeof a), *rb = full(to, b, sizeof b);
     if (net_ro(ra) || net_ro(rb)) return -1;
+    if (!wup_fs_ok()) { errno = EIO; return -1; }
     int r = lfs_rename(&fs_lfs, ra, rb);
     return r ? lfs_fail(r) : 0;
 }
@@ -201,6 +203,7 @@ DIR *opendir(const char *path) {
         d->net = 1; d->u.nd = nd;
         return d;
     }
+    if (!wup_fs_ok()) { free(d); errno = EIO; return 0; }
     d->net = 0;
     int r = lfs_dir_open(&fs_lfs, &d->u.d, rp);
     if (r) { free(d); lfs_fail(r); return 0; }

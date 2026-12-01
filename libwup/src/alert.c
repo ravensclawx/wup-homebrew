@@ -67,10 +67,15 @@ void wup_alert(const char *title, const char *message, const char *ok, const cha
     if (wup_alert_sound) wup_alert_sound(0);
     anim(card, set_card, 0, 255, 180, NULL);
 }
-static void gone(lv_anim_t *a) { (void)a; if (dim) { lv_obj_delete_async(dim); dim = card = 0; } }
+/* The buttons go back to what is behind only once the alert has gone: A closes it when pressed, but LVGL clicks on the
+   release, a reading later, and that went to the list behind, opening the app selected there */
+static void gone(lv_anim_t *a) {
+    (void)a;
+    lv_indev_set_group(wup_lvgl_keys(), behind);
+    if (dim) { lv_obj_delete_async(dim); dim = card = 0; }
+}
 static void leave(void) {
     closing = 1;
-    lv_indev_set_group(wup_lvgl_keys(), behind);
     lv_anim_delete(card, set_card);
     anim(card, set_card, lv_obj_get_style_opa(card, 0), 0, 120, gone);   /* (then the dim goes with it, at once) */
 }

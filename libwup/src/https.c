@@ -4,6 +4,7 @@
  *   HTTP       picohttpparser: the status line, the headers, chunked bodies; redirects followed (up to 5)
  *   TCP        lwIP's sockets (the app's network: net = yes)
  *   randomness the microsecond timer read around sleeps and every network event, mixed with SHA-256 */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +50,9 @@ static void seed(uint8_t out[32]) {
 }
 
 /* ---- TCP, and BearSSL's I/O on it (blocking: bytes, or -1 for an error or the end) */
+static uint32_t got, sent;                         /* (this connection's bytes: for the log when it fails) */
 static int tcp_open(const char *host, int port) {
+    got = sent = 0;
     char ps[8]; struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *ai;
     snprintf(ps, sizeof ps, "%d", port);
     if (getaddrinfo(host, ps, &hints, &ai) || !ai) return WUP_HTTPS_EDNS;
@@ -61,17 +64,23 @@ static int tcp_open(const char *host, int port) {
     return r;
 }
 static void tcp_close(void) { if (sock >= 0) { close(sock); sock = -1; } }
+static void fail_log(const char *what, int r) {      /* why a connection broke, on the log (wup_log: UART and Wi-Fi) */
+    char l[96]; snprintf(l, sizeof l, "[https] %s (%d, errno %d) after %u bytes in, %u out\n", what, r, errno, (unsigned)got, (unsigned)sent);
+    wup_log(l);
+}
 static int low_read(void *ctx, unsigned char *buf, size_t len) {
     (void)ctx;
     struct pollfd p = { sock, POLLIN, 0 };
     for (int waited = 0;; waited += 20) {            /* (in short waits: the caller's idle runs between them) */
         int r = poll(&p, 1, idle ? 20 : timeout);
         if (r > 0) break;
-        if (r < 0 || !idle || waited >= timeout) return -1;
+        if (r < 0 || !idle || waited >= timeout) { fail_log(r < 0 ? "read: poll failed" : "read: nothing came", r); return -1; }
         idle();
     }
     int r = (int)recv(sock, buf, len, 0);
     stir(&r, sizeof r);
+    if (r <= 0) fail_log(r ? "read: recv failed" : "read: closed by the server", r);
+    else got += (uint32_t)r;
     if (idle && r > 0) idle();
     return r > 0 ? r : -1;
 }
@@ -79,6 +88,7 @@ static int low_write(void *ctx, const unsigned char *buf, size_t len) {
     (void)ctx;
     int r = (int)send(sock, buf, len, 0);
     stir(&r, sizeof r);
+    if (r <= 0) fail_log("write: send failed", r); else sent += (uint32_t)r;
     return r > 0 ? r : -1;
 }
 

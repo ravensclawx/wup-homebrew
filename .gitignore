@@ -14,3 +14,9 @@ CLAUDE.md
 /wup-melonds/
 /wup-azahar/
 /wup-cemu/
+# local toolchain and build output, never in the repository
+/devkitpro/
+/build/
+/share-test/
+# a pad's UIC EEPROM dump is device data, not source
+uic_eeprom.bin

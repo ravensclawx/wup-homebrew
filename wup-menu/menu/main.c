@@ -248,6 +248,10 @@ int main(void) {
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
     ui_start(resumed ? (int)pb->menu_sel : 0);
     if (!resumed) sound_chime();                       /* the pad has just started: the chime (not after an app) */
+    if (!resumed)                                      /* (1.0.5: version 2 can't come through this Software Update) */
+        wup_alert("Version 2 Is Available",
+                  "Update from your Wii U.\nVisit github.com/ravensclawx/wup-homebrew to learn how.",
+                  "OK", NULL, NULL, 0);
     while (!leaving) {
         wup_lvgl_run(10);
         autojoin_step();

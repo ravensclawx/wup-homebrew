@@ -39,6 +39,17 @@ with the version 1 installer first, then install version 2.
 After that, Settings > System > Software Update keeps it current. Also over UART or, on a pad running the Homebrew
 Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 
+### Something wrong?
+
+- **Quick Start says "preparing", or the GamePad's own screens look wrong** after using 2.2.0 or older: on some
+  GamePads those versions kept apps where the GamePad's own language data is stored. Update to 2.2.1 or later: it
+  moves your apps to a safe place (it tells you once). Then, on the Wii U, change the language in System Settings and
+  change it back, which writes the GamePad's language data again.
+- **Black screen with sound**, **red screen**, or **an empty Wi-Fi list** on 2.x: fixed in 2.2.1. Update with the
+  installer on the Wii U, since Software Update needs a working screen.
+- Still stuck? [Open an issue](https://github.com/ravensclawx/wup-homebrew/issues) with your GamePad's region and,
+  if you can, a photo of the screen. A red screen is a crash we can trace.
+
 ## What's here
 
 | Folder | What |

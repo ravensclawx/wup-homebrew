@@ -87,6 +87,7 @@ static int has_screens(u32 base) {                    /* language data: how many
    (0x1251: 35 00 1E 00 22 03 ...: screen points and their raw readings): on a pad that uses Lang2 the filesystem was
    then made in the copy Nintendo's firmware uses, and its screens and menus lost (Quick Start "preparing", #37, #40).
    -> 0 Lang1, 1 Lang2, -1 not known */
+#ifndef FS_NO_FORMAT
 static int active_copy(void) {
     /* read as LVC reads the EEPROM: whole 128-byte blocks on a 128-byte boundary (03 13 00 80). A one-byte read at
        0x1356 (03 13 56 01) worked in the emulator, not on a pad: it gave no selector, so no storage (2026-11-30) */
@@ -97,12 +98,25 @@ static int active_copy(void) {
     u8 sel = blk[0x56];
     return sel <= 1 ? sel : -1;
 }
+#endif
 static u32 misplaced;                                 /* a filesystem in the copy Nintendo uses (made by 2.2.0 or older) */
 /* -> ext[]. Always the copy Nintendo's firmware does NOT use (its selector, above), and only when the one it uses
    really holds its screens: in any doubt no filesystem, rather than a copy Nintendo needs formatted. A filesystem
    found in the copy in use is not mounted: the menu moves its files over (fs_mount) */
 static int place(int repair) {
     (void)repair;
+#ifdef FS_NO_FORMAT
+    /* an app: the filesystem the menu placed, wherever it is (one copy holds it; both or none: no storage). No UIC
+       traffic from apps: an app from the App Store may run under an older kernel, which sends a multi-byte UIC command
+       in one burst and puts the UIC out of step (no buttons; kernel/src/uic.c). And a filesystem in the copy Nintendo
+       uses is moved by the menu, before any app */
+    int f1 = has_fs(LANG1), f2 = has_fs(LANG2);
+    if (f1 < 0 || f2 < 0 || f1 == f2) return -1;
+    u32 at = f1 == 1 ? LANG1 : LANG2;
+    misplaced = 0;
+    ext[0].lo = at; ext[0].hi = at + LANG_SIZE;
+    return 0;
+#else
     int a = active_copy();
     if (a < 0) return -1;
     u32 used = a ? LANG2 : LANG1, at = a ? LANG1 : LANG2;
@@ -112,6 +126,7 @@ static int place(int repair) {
     if (!misplaced && !has_screens(used)) return -1;
     ext[0].lo = at; ext[0].hi = at + LANG_SIZE;
     return 0;
+#endif
 }
 
 static u8 rbuf[256], pbuf[256], lbuf[64] __attribute__((aligned(4)));

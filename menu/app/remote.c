@@ -312,8 +312,8 @@ void remote_screen(lv_obj_t *scr) {
     face(a);
 }
 
-/* ---- the learn screen: the remote itself, its keys faint until learned. It asks for one key after another (blue, and
- * a line below says what to press), tapping one asks for that. The code is caught in a thread (it waits with the IR
+/* ---- the learn screen: the remote itself, its keys faint until learned. It asks for one key after another (the blue
+ * one), tapping one asks for that. The code is caught in a thread (it waits with the IR
  * port); what it caught is taken over by a timer, on the screen's side. */
 static const char *const key_name[NKEYS] = { "Power", "Input", "Mute", "Menu", "Up", "Down", "Left", "Right", "OK", "Back", "Home", "Volume Up",
     "Volume Down", "Channel Up", "Channel Down", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "OK" };
@@ -324,7 +324,7 @@ static volatile int learn_on, learn_runs, caught;  /* caught: how many are in co
 static uint32_t code[MAXD];
 static int editing, unsaved, before;               /* an old one is changed; keys not saved yet; the remote in use before a new one */
 static uint32_t asked_at;
-static lv_timer_t *learn_timer; static lv_obj_t *line, *skip;
+static lv_timer_t *learn_timer; static lv_obj_t *skip;
 static void learn_run(void *arg) {
     (void)arg;
     while (learn_on) {
@@ -348,17 +348,10 @@ static void learn_end(void) {
     lr_head_t h;
     if (!lr_head(lr_id, &h)) { lr_id = -1; current = before; if (current >= NBRANDS && !lr_load(current - NBRANDS)) use_default(); }   /* (a new one with nothing learned: never was) */
 }
-static void line_text(void) {
-    char t[96];
-    int any = 0, all = 1;
-    for (int i = 0; i < NKEYS; i++) any |= lr.n[i] > 0;
-    for (int i = 0; i < NORDER; i++) all &= lr.n[learn_order[i]] > 0;
-    if (target >= 0) snprintf(t, sizeof t, "Point your remote at the top of the GamePad and press %s.", key_name[target]);
-    else snprintf(t, sizeof t, all && !editing ? "All set. Tap Done." : any ? "Tap a button to learn it." : "Tap a button, then press it on your remote.");
-    if (line) lv_label_set_text(line, t);
+static void line_text(void) {                      /* the number pad's heading; Skip, while a key is waited for */
     if (skip) { if (target >= 0) lv_obj_remove_flag(skip, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(skip, LV_OBJ_FLAG_HIDDEN); }
-    if (pad_line) {                                /* (the number pad covers the line: its heading, shorter) */
-        int here = target >= K_0;
+    if (pad_line) {
+        char t[40]; int here = target >= K_0;
         if (here) snprintf(t, sizeof t, "Press %s on your remote", key_name[target]);
         lv_label_set_text(pad_line, here ? t : "Numbers");
     }
@@ -386,7 +379,7 @@ static int same_code(const uint16_t *a, int na, const uint32_t *b, int nb) {   /
 }
 static int last_key = -1;
 static void learn_tick(lv_timer_t *t) {
-    if (ui_top() != learn_screen || !learning) { lv_timer_delete(t); learn_timer = 0; line = skip = 0; learn_end(); return; }
+    if (ui_top() != learn_screen || !learning) { lv_timer_delete(t); learn_timer = 0; skip = 0; learn_end(); return; }
     if (!learn_runs) { learn_runs = learn_on = 1; int th = wup_thread_start(learn_run, NULL, 4096, 0); if (th < 0) learn_runs = 0; else wup_thread_detach(th); }
     if (target >= 0 && wup_us() - asked_at > 60000000u) ask(-1);       /* (a minute: it stops waiting) */
     if (!caught) return;
@@ -423,12 +416,12 @@ static void learn_screen(lv_obj_t *scr) {
     learning = 1; last_key = -1; target = -1; caught = 0; learn_on = 1;
     lv_obj_t *right = 0;
     lv_obj_t *a = ui_bar(scr, lr.h.name, NULL, NULL, &right);
+    skip = 0;
     if (editing) pill_button(right, "Delete", p.key2, p.power, on_delete);
+    else skip = pill_button(right, "Skip", p.key2, p.ink, on_skip);
     pill_button(right, "Done", BLUE, lv_color_white(), on_done);
     target = editing ? -1 : next_after(-1); asked_at = wup_us();
     face(a);
-    line = lv_label_create(a); lv_obj_set_style_text_color(line, p.sub, 0); lv_obj_set_pos(line, 40, 380);
-    skip = pill_button(a, "Skip", p.key2, p.ink, on_skip); lv_obj_set_pos(skip, 746, 372);
     line_text();
     if (!learn_timer) learn_timer = lv_timer_create(learn_tick, 50, NULL);
 }

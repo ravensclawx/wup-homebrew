@@ -61,12 +61,14 @@ static void defer(void (*f)(void)) { deferred = f; }
 
 /* ---- the parts of a screen */
 #define HUD 20                                     /* the size of everything in the bars: button badges, Wi-Fi, battery */
+#define TITLE_H 64                                 /* the title bar's height */
+#define HINTS_H 44                                 /* the hint bar's */
 /* the hints at the bottom right: "B Back    A Select" -> for each, the button as a round badge, then what it does */
 static void hint_bar(lv_obj_t *scr, const char *hints) {
     lv_color_t ink = M.cfg.light ? lv_color_hex(0x202124) : lv_color_hex(0xf2f2f2), paper = M.cfg.light ? lv_color_white() : lv_color_hex(0x15171a);
     lv_obj_t *bar = lv_obj_create(scr);
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, LV_PCT(100), 44); lv_obj_set_style_pad_hor(bar, 32, 0); lv_obj_set_style_pad_column(bar, 6, 0);
+    lv_obj_set_size(bar, LV_PCT(100), HINTS_H); lv_obj_set_style_pad_hor(bar, 32, 0); lv_obj_set_style_pad_column(bar, 6, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (!depth) {                                   /* home: the menu's version at the left */
         lv_obj_t *v = lv_label_create(bar);
@@ -135,7 +137,7 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_set_style_pad_all(scr, 0, 0); lv_obj_set_style_pad_row(scr, 0, 0);
     lv_obj_t *bar = lv_obj_create(scr);
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, LV_PCT(100), 64); lv_obj_set_style_pad_hor(bar, 32, 0);
+    lv_obj_set_size(bar, LV_PCT(100), TITLE_H); lv_obj_set_style_pad_hor(bar, 32, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *head = bar;
     if (!depth) {                                   /* home: the mark, then the name */
@@ -181,6 +183,12 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_t *hb = lv_obj_get_child(scr, -1);
     lv_obj_set_style_bg_color(hb, back, 0); lv_obj_set_style_bg_opa(hb, LV_OPA_COVER, 0);
     return list;
+}
+/* a page's list holding one thing in the middle (a wait, an empty home): in the middle of the screen, not of the list.
+   The title bar is taller than the hint bar, so the list's middle is (TITLE_H - HINTS_H) / 2 below the screen's */
+static void centred(lv_obj_t *list) {
+    lv_obj_set_flex_align(list, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_bottom(list, lv_obj_get_style_pad_top(list, 0) + TITLE_H - HINTS_H, 0);
 }
 static lv_obj_t *row(lv_obj_t *list, const void *icon, const char *text, const char *value, lv_event_cb_t cb, void *arg) {
     lv_obj_t *b = lv_list_add_button(list, icon, text);
@@ -331,14 +339,16 @@ static wifi_net other;                             /* a network joined by its na
 static const char *fail_why;                       /* how the last try to join went wrong: said in an alert */
 static void spinner(lv_obj_t *parent);
 /* work in progress, the same everywhere (searching, joining, erasing): the spinner, a title ending in an ellipsis, and
-   a quieter line under it. -> the title; *sub, *spin if wanted */
+   a quieter line under it, the whole in the middle of the screen. No line: none (hidden, so the spinner and title are
+   what is centred; a caller that writes one later shows it). -> the title; *sub, *spin if wanted */
 static lv_obj_t *busy(lv_obj_t *l, const char *title, const char *line, lv_obj_t **sub, lv_obj_t **spin) {
-    lv_obj_set_flex_align(l, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    centred(l);
     lv_obj_set_style_pad_row(l, 10, 0);
     spinner(l);
     lv_obj_t *sp = lv_obj_get_child(l, -1); lv_obj_set_style_margin_bottom(sp, 10, 0);
     lv_obj_t *t = lv_label_create(l); lv_obj_set_style_text_font(t, &inter_24, 0); lv_label_set_text(t, title);
     lv_obj_t *s = lv_label_create(l); lv_obj_set_style_text_opa(s, LV_OPA_60, 0); lv_label_set_text(s, line);
+    if (!line[0]) lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);
     if (sub) *sub = s;
     if (spin) *spin = sp;
     return t;
@@ -473,7 +483,7 @@ static void spinner(lv_obj_t *parent) {
 static void wifi_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Wi-Fi", nnets == -1 ? "" : nnets == -2 ? "B Back" : "B Back    A Join");   /* (none while it searches) */
     if (nnets == -2) {                                  /* the radio did not come up */
-        lv_obj_set_flex_align(l, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        centred(l);
         lv_obj_t *t = lv_label_create(l); lv_label_set_text(t, "Wi-Fi Not Available"); lv_obj_set_style_text_font(t, &inter_24, 0);
         return;
     }
@@ -880,7 +890,7 @@ static void home_screen(lv_obj_t *scr) {
         lv_obj_add_event_cb(b, on_focus, LV_EVENT_FOCUSED, (void *)(intptr_t)i);
     }
     if (!apps_count) {                              /* an empty place for an app, and three words */
-        lv_obj_set_flex_align(l, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        centred(l);
         lv_obj_set_style_pad_row(l, 24, 0);
         lv_obj_t *slot = lv_obj_create(l);
         lv_obj_remove_style_all(slot); lv_obj_set_size(slot, 96, 96); lv_obj_set_style_radius(slot, 22, 0);

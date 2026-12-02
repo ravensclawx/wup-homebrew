@@ -25,6 +25,7 @@ static int k_wifi_up(void) {
     if (!r) radio_up = 1;
     return r;
 }
+static int k_wifi_country(const char *cc) { rlock(); int r = wifi_country(cc); runlock(); return r; }
 static int k_wifi_ioctl(u32 cmd, void *b, u32 n, int set) { rlock(); int r = wifi_ioctl(cmd, b, n, set); runlock(); return r; }
 static int k_wifi_var(const char *name, void *v, u32 n, int set) { rlock(); int r = wifi_var(name, v, n, set); runlock(); return r; }
 static int k_wifi_join(const char *ssid, const u8 *pmk) { rlock(); int r = wifi_join(ssid, pmk); runlock(); return r; }
@@ -105,6 +106,7 @@ static const wupk_t table = {
     sensorbar,
     (int (*)(uint32_t, const uint32_t *, int))ir_send, (int (*)(uint32_t *, int, int))ir_learn,
     irda_open, (int (*)(const uint8_t *, int))irda_write, (int (*)(uint8_t *, int, int))irda_read, ir_close,
+    k_wifi_country,
 };
 
 void kapi_init(void) {

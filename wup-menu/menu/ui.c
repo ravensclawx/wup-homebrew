@@ -214,6 +214,7 @@ lv_obj_t *ui_bar(lv_obj_t *scr, const char *title, lv_obj_t **left, lv_obj_t **a
     if (after) { slot = *after = lv_obj_create(head); lv_obj_remove_style_all(slot); lv_obj_set_size(slot, LV_SIZE_CONTENT, LV_SIZE_CONTENT); }
     lv_obj_t *st = status_box(bar);
     if (right) {
+        lv_obj_set_height(st, 44);                   /* (room for a round button: 28 cut off its top and bottom) */
         slot = *right = lv_obj_create(st); lv_obj_remove_style_all(slot); lv_obj_set_size(slot, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(slot, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(slot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(slot, 10, 0); lv_obj_set_style_pad_left(slot, 8, 0);
@@ -588,10 +589,19 @@ static void settings_screen(lv_obj_t *scr) {
     row(l, WUP_SYMBOL_SUN, "Brightness", b, on_bright, NULL);
     row(l, LV_SYMBOL_SETTINGS, "System", "", on_open, system_screen);
 }
+static void on_region(lv_event_t *e) {
+    (void)e;
+    M.cfg.wifi_eu = !M.cfg.wifi_eu; menu_save();
+    int r = wifi_country(M.cfg.wifi_eu ? WIFI_COUNTRY_EU : WIFI_COUNTRY);
+    show();
+    if (r > 0) wup_alert("Region Changed", "Turn the GamePad off and on again to use it.", "OK", NULL, NULL, 0);
+}
 static void network_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Network", "B Back    A Select");
     row(l, LV_SYMBOL_WIFI, "Wi-Fi", net_label(), on_wifi, NULL);
     note(l, "The network the GamePad joins for file sharing, the Netloader and apps.");
+    row(l, WUP_SYMBOL_GLOBE, "Region", M.cfg.wifi_eu ? "Europe" : "United States", on_region, NULL);
+    note(l, "Where you use the GamePad. It sets the Wi-Fi channels.");
     row(l, LV_SYMBOL_DIRECTORY, "File Sharing", M.cfg.share_off ? "Off" : "On", on_open, file_sharing_screen);
     note(l, "Copy apps and files between a computer and the GamePad.");
 }

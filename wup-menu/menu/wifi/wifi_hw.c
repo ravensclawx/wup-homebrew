@@ -13,6 +13,7 @@ static int ioctl_(u32 cmd, const void *data, u32 dlen, u32 n, int set) {
     return WUPK->wifi_ioctl(cmd, iobuf, n, set);
 }
 static int radio_ok;
+int wifi_country(const char *cc) { return WUPK->version >= 9 ? WUPK->wifi_country(cc) : -1; }
 int wifi_bringup(void) {
     if (radio_ok) return 0;
     int r = WUPK->wifi_up();

@@ -1,7 +1,7 @@
 #pragma once
 /* The menu's saved settings. The Wi-Fi key is the derived WPA2 PMK, never the password. */
 typedef struct {
-    unsigned char light : 1, sound_off : 1, bright10 : 1, : 5;   /* (one byte: the record's size is fixed, the loader checks it) */
+    unsigned char light : 1, sound_off : 1, bright10 : 1, wifi_eu : 1, : 4;   /* (one byte: the record's size is fixed, the loader checks it) */
     unsigned char autoboot, wifi_saved, ssid_len;
     char ssid[33]; char country[3];
     unsigned char pmk[32];

@@ -32,8 +32,13 @@ const char *menu_start(const char *wup_path);     /* start an app when the menu'
 typedef struct { const char *id, *name, *tz; } clock_zone_t;     /* tz: a POSIX TZ rule */
 extern const clock_zone_t clock_zones[]; extern const int clock_nzones;
 void clock_load(void), clock_network(int online), clock_set_zone(int i), clock_set_24h(int on);
+void clock_step(int online);              /* the automatic time zone: from the menu's own loop only (a request, blocking) */
+void clock_set_auto(int on), clock_set_ampm(int on);
+int clock_auto(void), clock_ampm(void);
+const char *clock_zone_name(void);
+const char *tzdb_rule(const char *iana_name);      /* tzdb.c (tools/mktzdb.py): its POSIX TZ rule, or NULL */
 int menu_reset(void (*tick)(void));    /* erase all content and settings (0 = done); tick: between sectors */
-int clock_zone(void), clock_24h(void), clock_text(char *out, int n, int long_form);
+int clock_zone(void), clock_24h(void), clock_text(char *out, int n, int long_form);   /* clock_zone: -1, a zone not in the list (automatic) */
 void sound_init(void), sound_click(void), sound_off(void), sound_note(int notice), sound_chime(void);   /* sound.c */
 void menu_forget(void);                /* the saved Wi-Fi network: left and forgotten */
 const char *menu_install_received(int run);       /* a .wup from the Netloader into /apps; run: and start it */

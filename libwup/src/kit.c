@@ -50,6 +50,7 @@ static void status_text(void) {
         time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
         int h = tm.tm_hour; if (!(ui & WUP_UI_24H)) { h %= 12; if (!h) h = 12; }
         snprintf(c, sizeof c, ui & WUP_UI_24H ? "%02d:%02d" : "%d:%02d", h, tm.tm_min);
+        if (!(ui & WUP_UI_24H) && (ui & WUP_UI_AMPM)) strcat(c, tm.tm_hour < 12 ? " AM" : " PM");   /* (as the menu shows it) */
     }
     if (clk && strcmp(lv_label_get_text(clk), c)) lv_label_set_text(clk, c);
 }

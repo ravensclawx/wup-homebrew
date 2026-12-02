@@ -565,17 +565,21 @@ static void zone_screen(lv_obj_t *scr);
 static void date_time_screen(lv_obj_t *scr);
 static void reset_screen(lv_obj_t *scr);
 static void on_24h(lv_event_t *e) { (void)e; clock_set_24h(!clock_24h()); show(); }
+static void on_ampm(lv_event_t *e) { (void)e; clock_set_ampm(!clock_ampm()); show(); }
+static void on_tz_auto(lv_event_t *e) { (void)e; clock_set_auto(!clock_auto()); show(); }
 static void on_zone(lv_event_t *e) { clock_set_zone((int)(intptr_t)lv_event_get_user_data(e)); pop(); }
 static void date_time_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Date & Time", "B Back    A Select");
-    row(l, NULL, "Time Zone", clock_zones[clock_zone()].name, on_open, zone_screen);
-    sw_row(l, "24-Hour Time", clock_24h(), on_24h);
-    note(l, "Set automatically over Wi-Fi.");
+    sw_row(l, "24-Hour Time", clock_24h(), on_24h);    /* (the time's format, then its zone with the note under it, last) */
+    if (!clock_24h()) sw_row(l, "Show AM/PM", clock_ampm(), on_ampm);
+    sw_row(l, "Set Time Zone Automatically", clock_auto(), on_tz_auto);
+    row(l, NULL, "Time Zone", clock_zone_name(), clock_auto() ? NULL : on_open, zone_screen);   /* (automatic: shown, not chosen) */
+    note(l, clock_auto() ? "The time zone comes from your network's location." : "The date and time are set over Wi-Fi.");
 }
 static void zone_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Time Zone", "B Back    A Select");
     for (int i = 0; i < clock_nzones; i++) row(l, i == clock_zone() ? LV_SYMBOL_OK : LV_SYMBOL_DUMMY, clock_zones[i].name, NULL, on_zone, (void *)(intptr_t)i);   /* (DUMMY: an empty column, so the names line up) */
-    focus_at[depth] = clock_zone();
+    focus_at[depth] = clock_zone() < 0 ? 0 : clock_zone();
 }
 static void system_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "System", "B Back    A Select");

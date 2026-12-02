@@ -132,17 +132,40 @@ static const void *mark(void) {
     d.data = px; d.data_size = sizeof px;
     return &d;
 }
+/* Wi-Fi, charging and the battery, on every screen, at the size of the button badges: -> the row holding them */
+static lv_obj_t *status_box(lv_obj_t *bar) {
+    lv_color_t ink = M.cfg.light ? lv_color_hex(0x202124) : lv_color_hex(0xf2f2f2);
+    lv_obj_t *st = lv_obj_create(bar);
+    lv_obj_remove_style_all(st); lv_obj_set_size(st, LV_SIZE_CONTENT, 28); lv_obj_set_style_pad_column(st, 10, 0);
+    lv_obj_remove_flag(st, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(st, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(st, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    status = lv_label_create(st); lv_label_set_text(status, ""); lv_obj_set_style_text_color(status, ink, 0);
+    lv_obj_t *bat = lv_obj_create(st);            /* the battery: a body with its charge inside, and the tip */
+    lv_obj_remove_style_all(bat); lv_obj_set_size(bat, 36, HUD - 4);
+    lv_obj_t *body = lv_obj_create(bat);
+    lv_obj_remove_style_all(body); lv_obj_set_size(body, 32, HUD - 4); lv_obj_set_style_radius(body, 4, 0);
+    lv_obj_set_style_border_width(body, 2, 0); lv_obj_set_style_border_color(body, ink, 0); lv_obj_set_style_pad_all(body, 2, 0);
+    battery = lv_obj_create(body);
+    lv_obj_remove_style_all(battery); lv_obj_set_height(battery, LV_PCT(100)); lv_obj_set_style_radius(battery, 1, 0);
+    lv_obj_set_style_bg_color(battery, ink, 0); lv_obj_set_style_bg_opa(battery, LV_OPA_COVER, 0);
+    lv_obj_t *tip = lv_obj_create(bat);
+    lv_obj_remove_style_all(tip); lv_obj_set_size(tip, 3, 7); lv_obj_align(tip, LV_ALIGN_RIGHT_MID, 0, 0); lv_obj_set_style_radius(tip, 1, 0);
+    lv_obj_set_style_bg_color(tip, ink, 0); lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, 0);
+    clk = lv_label_create(st); lv_label_set_text(clk, ""); lv_obj_set_style_text_color(clk, ink, 0);   /* the time, once known */
+    return st;
+}
 static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(scr, 0, 0); lv_obj_set_style_pad_row(scr, 0, 0);
     lv_obj_t *bar = lv_obj_create(scr);
     lv_obj_remove_style_all(bar);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);         /* (a title bar never scrolls: it was draggable by its clock) */
     lv_obj_set_size(bar, LV_PCT(100), TITLE_H); lv_obj_set_style_pad_hor(bar, 32, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *head = bar;
     if (!depth) {                                   /* home: the mark, then the name */
         head = lv_obj_create(bar);
-        lv_obj_remove_style_all(head); lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_remove_style_all(head); lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(head, 12, 0);
         lv_obj_t *m = lv_image_create(head); lv_image_set_src(m, mark());
@@ -150,25 +173,7 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     }
     lv_obj_t *t = lv_label_create(head);
     lv_label_set_text(t, title); lv_obj_set_style_text_font(t, &inter_32, 0);
-    {                                               /* Wi-Fi, charging and the battery, on every screen, at the size of the button badges */
-        lv_color_t ink = M.cfg.light ? lv_color_hex(0x202124) : lv_color_hex(0xf2f2f2);
-        lv_obj_t *st = lv_obj_create(bar);
-        lv_obj_remove_style_all(st); lv_obj_set_size(st, LV_SIZE_CONTENT, 28); lv_obj_set_style_pad_column(st, 10, 0);
-        lv_obj_set_flex_flow(st, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(st, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        status = lv_label_create(st); lv_label_set_text(status, ""); lv_obj_set_style_text_color(status, ink, 0);
-        lv_obj_t *bat = lv_obj_create(st);            /* the battery: a body with its charge inside, and the tip */
-        lv_obj_remove_style_all(bat); lv_obj_set_size(bat, 36, HUD - 4);
-        lv_obj_t *body = lv_obj_create(bat);
-        lv_obj_remove_style_all(body); lv_obj_set_size(body, 32, HUD - 4); lv_obj_set_style_radius(body, 4, 0);
-        lv_obj_set_style_border_width(body, 2, 0); lv_obj_set_style_border_color(body, ink, 0); lv_obj_set_style_pad_all(body, 2, 0);
-        battery = lv_obj_create(body);
-        lv_obj_remove_style_all(battery); lv_obj_set_height(battery, LV_PCT(100)); lv_obj_set_style_radius(battery, 1, 0);
-        lv_obj_set_style_bg_color(battery, ink, 0); lv_obj_set_style_bg_opa(battery, LV_OPA_COVER, 0);
-        lv_obj_t *tip = lv_obj_create(bat);
-        lv_obj_remove_style_all(tip); lv_obj_set_size(tip, 3, 7); lv_obj_align(tip, LV_ALIGN_RIGHT_MID, 0, 0); lv_obj_set_style_radius(tip, 1, 0);
-        lv_obj_set_style_bg_color(tip, ink, 0); lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, 0);
-        clk = lv_label_create(st); lv_label_set_text(clk, ""); lv_obj_set_style_text_color(clk, ink, 0);   /* the time, once known */
-    }
+    status_box(bar);
     lv_obj_t *list = lv_list_create(scr);
     lv_obj_set_width(list, LV_PCT(100)); lv_obj_set_flex_grow(list, 1);
     lv_obj_set_style_radius(list, 0, 0); lv_obj_set_style_border_width(list, 0, 0); lv_obj_set_style_pad_hor(list, 24, 0);
@@ -184,6 +189,47 @@ static lv_obj_t *page(lv_obj_t *scr, const char *title, const char *hints) {
     lv_obj_set_style_bg_color(hb, back, 0); lv_obj_set_style_bg_opa(hb, LV_OPA_COVER, 0);
     return list;
 }
+/* a touch screen's bar (the TV remote, remote.c): the title bar as page() makes it, with slots for touch controls:
+   left (before the title), after (after it), right (after the status). -> the area below, the whole rest of the
+   screen in the list's colour (no hint bar: nothing on these screens is for the buttons) */
+lv_obj_t *ui_bar(lv_obj_t *scr, const char *title, lv_obj_t **left, lv_obj_t **after, lv_obj_t **right) {
+    lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(scr, 0, 0); lv_obj_set_style_pad_row(scr, 0, 0);
+    lv_color_t back = lv_obj_get_style_bg_color(scr, 0);
+    lv_obj_t *bar = lv_obj_create(scr);
+    lv_obj_remove_style_all(bar);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);         /* (a title bar never scrolls: it was draggable by its clock) */
+    lv_obj_set_size(bar, LV_PCT(100), TITLE_H);
+    lv_obj_set_style_pad_left(bar, left ? 20 : 32, 0); lv_obj_set_style_pad_right(bar, right ? 20 : 32, 0);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(bar, back, 0); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_t *head = lv_obj_create(bar);
+    lv_obj_remove_style_all(head); lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(head, 14, 0);
+    lv_obj_t *slot;
+    if (left) { slot = *left = lv_obj_create(head); lv_obj_remove_style_all(slot); lv_obj_set_size(slot, LV_SIZE_CONTENT, LV_SIZE_CONTENT); }
+    lv_obj_t *t = lv_label_create(head);
+    lv_label_set_text(t, title); lv_obj_set_style_text_font(t, &inter_32, 0);
+    if (after) { slot = *after = lv_obj_create(head); lv_obj_remove_style_all(slot); lv_obj_set_size(slot, LV_SIZE_CONTENT, LV_SIZE_CONTENT); }
+    lv_obj_t *st = status_box(bar);
+    if (right) {
+        slot = *right = lv_obj_create(st); lv_obj_remove_style_all(slot); lv_obj_set_size(slot, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(slot, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(slot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(slot, 10, 0); lv_obj_set_style_pad_left(slot, 8, 0);
+    }
+    lv_obj_t *area = lv_obj_create(scr);
+    lv_color_t card = lv_obj_get_style_bg_color(area, 0);     /* (the theme's card: the colour lists have) */
+    lv_obj_remove_style_all(area);
+    lv_obj_set_width(area, LV_PCT(100)); lv_obj_set_flex_grow(area, 1); lv_obj_remove_flag(area, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(area, card, 0); lv_obj_set_style_bg_opa(area, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(scr, card, 0);
+    return area;
+}
+void ui_push(ui_screen_fn f) { push(f); }
+void ui_pop(void) { pop(); }
+void ui_home(void) { if (depth) { sound_click(); depth = 0; show(); } }
+void ui_defer(void (*f)(void)) { defer(f); }
 /* a page's list holding one thing in the middle (a wait, an empty home): in the middle of the screen, not of the list.
    The title bar is taller than the hint bar, so the list's middle is (TITLE_H - HINTS_H) / 2 below the screen's */
 static void centred(lv_obj_t *list) {
@@ -955,6 +1001,11 @@ void ui_step(void) {
         wup_alert_step(pressed);
         return;
     }
+    if (remote_owns(stack[depth])) {               /* the TV remote: touch only; TV closes it, B goes back */
+        if (pressed & WUP_TV) { ui_home(); return; }
+        pressed &= WUP_B;
+    }
+    if (!depth && (pressed & WUP_TV)) { push(remote_screen); return; }
     if (pressed & WUP_A) sound_click();
     {                                              /* the keyboard: a click for each key the selection moves to (held: each repeat) */
         static uint32_t kb_sel; static int on_kb;

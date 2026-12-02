@@ -28,6 +28,13 @@ void menu_wait(int ms);                    /* draw, handle input and menu_poll f
 int menu_radio(void);                      /* the radio patched and up: 0 = ready */
 const char *menu_connect(const wifi_net *n, const char *pass);   /* NULL = connected (the list shows it: a checkmark) */
 const char *menu_start(const char *wup_path);     /* start an app when the menu's loop ends; NULL = it will */
+/* ui.c, for remote.c: the screen stack, a touch screen's title bar */
+typedef void (*ui_screen_fn)(lv_obj_t *scr);
+void ui_push(ui_screen_fn f), ui_pop(void), ui_home(void), ui_defer(void (*f)(void));
+lv_obj_t *ui_bar(lv_obj_t *scr, const char *title, lv_obj_t **left, lv_obj_t **after, lv_obj_t **right);
+/* remote.c: the TV remote (the TV button, from home) */
+void remote_screen(lv_obj_t *scr);
+int remote_owns(ui_screen_fn f);           /* one of its screens */
 /* clock.c */
 typedef struct { const char *id, *name, *tz; } clock_zone_t;     /* tz: a POSIX TZ rule */
 extern const clock_zone_t clock_zones[]; extern const int clock_nzones;

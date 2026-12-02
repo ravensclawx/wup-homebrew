@@ -82,6 +82,7 @@ static void leave(void) {
     anim(card, set_card, lv_obj_get_style_opa(card, 0), 0, 120, gone);   /* (then the dim goes with it, at once) */
 }
 int wup_alert_shown(void) { return dim != 0; }
+void wup_alert_close(void) { if (dim && !closing) leave(); }
 int wup_alert_step(unsigned pressed) {
     if (!dim) return 0;
     if (closing) return 1;                             /* (leaving: nothing reaches what is behind yet) */

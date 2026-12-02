@@ -136,25 +136,25 @@ static pal_t pal(void) {
 
 /* ---- keys: buttons outside the focus group (touch only), their icon and label recoloured with their state */
 typedef struct { int k; lv_obj_t *obj, *icon, *label; lv_color_t icon_ink, label_ink; int row, flat, ring; } keyinfo_t;
-static int learning, target = -1;                  /* the learn screen: on; the key it waits for (-1 none) */
+static int learning, target = -1;                  /* the learn screen: on; the key its alert waits for (-1 none) */
 static keyinfo_t *shown[NKEYS];                    /* its keys on screen: their look changes as they are learned */
 static void learn_pick(int k);
 static void tint(const keyinfo_t *ki, int white) {          /* pressed: white; else the key's own colours */
     if (ki->icon) { lv_obj_set_style_image_recolor(ki->icon, white ? lv_color_white() : ki->icon_ink, 0); lv_obj_set_style_image_recolor_opa(ki->icon, LV_OPA_COVER, 0); }
     if (ki->label) lv_obj_set_style_text_color(ki->label, white ? lv_color_white() : ki->label_ink, 0);
 }
-static void look(keyinfo_t *ki) {                  /* a key as it is now: live, or off; learning: the one waited for is blue */
+static void look(keyinfo_t *ki) {                  /* a key as it is now: live, or off (learning: not learned yet) */
     pal_t p = pal(); lv_obj_t *b = ki->obj;
-    int k = ki->k, live = has_code(k), power = k == K_POWER, lit = learning && k == target, can = live || learning;
-    lv_obj_set_style_bg_color(b, lit ? BLUE : !live ? p.well : power ? p.power : ki->ring ? p.key2 : p.key, 0);
-    lv_obj_set_style_bg_opa(b, ki->flat && !lit ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(b, ki->ring ? 6 : ki->flat || lit || (power && live) ? 0 : 1, 0);
+    int k = ki->k, live = has_code(k), power = k == K_POWER, can = live || learning;
+    lv_obj_set_style_bg_color(b, !live ? p.well : power ? p.power : ki->ring ? p.key2 : p.key, 0);
+    lv_obj_set_style_bg_opa(b, ki->flat ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b, ki->ring ? 6 : ki->flat || (power && live) ? 0 : 1, 0);
     lv_obj_set_style_border_color(b, ki->ring ? p.well : p.edge, 0);
     if (can) { lv_obj_set_style_bg_color(b, BLUE, LV_STATE_PRESSED); lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED); if (!ki->ring) lv_obj_set_style_border_width(b, 0, LV_STATE_PRESSED); }
-    lv_obj_set_style_opa(b, live || lit ? LV_OPA_COVER : LV_OPA_60, 0);
+    lv_obj_set_style_opa(b, live ? LV_OPA_COVER : LV_OPA_60, 0);
     ki->icon_ink = ki->label_ink = !live ? p.sub : power ? lv_color_white() : p.ink;
     if (ki->icon && ki->label && !ki->row && live) ki->label_ink = p.sub;   /* (a label under an icon: quieter) */
-    tint(ki, lit);
+    tint(ki, 0);
 }
 static int repeats(int k) { return k == K_VOLU || k == K_VOLD || k == K_CHU || k == K_CHD || k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT; }
 static void numpad_open(void);
@@ -167,7 +167,7 @@ static void key_event(lv_event_t *e) {
         tint(ki, 1); sound_click();
         if (ki->k == K_NUM || learning) return;
         pending = ki->k; ui_defer(send_now);
-    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) tint(ki, learning && ki->k == target);
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) tint(ki, 0);
     else if (code == LV_EVENT_LONG_PRESSED_REPEAT && !learning && repeats(ki->k)) { pending = ki->k; ui_defer(send_now); }   /* (held: again, as a remote repeats) */
     else if (code == LV_EVENT_CLICKED && ki->k == K_NUM) numpad_open();
     else if (code == LV_EVENT_CLICKED && learning) learn_pick(ki->k);
@@ -197,9 +197,8 @@ static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, int r, int k,
 }
 
 /* ---- the number pad, over the remote */
-static lv_obj_t *pad, *pad_line;
-static void line_text(void);
-static void pad_close(lv_event_t *e) { (void)e; if (pad) { sound_click(); lv_obj_delete_async(pad); pad = pad_line = 0; } }
+static lv_obj_t *pad;
+static void pad_close(lv_event_t *e) { (void)e; if (pad) { sound_click(); lv_obj_delete_async(pad); pad = 0; } }
 static void pad_scrim(lv_event_t *e) { if (lv_event_get_target(e) == lv_event_get_current_target(e)) pad_close(e); }
 static void numpad_open(void) {
     pal_t p = pal();
@@ -214,7 +213,6 @@ static void numpad_open(void) {
     lv_obj_set_style_border_width(box, 1, 0); lv_obj_set_style_border_color(box, p.edge, 0);
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *h = lv_label_create(box); lv_label_set_text(h, "Numbers"); lv_obj_set_style_text_color(h, p.sub, 0);
-    if (learning) { pad_line = h; line_text(); }
     lv_obj_set_pos(h, 22, 14);
     lv_obj_t *x = lv_button_create(box); lv_group_remove_obj(x); lv_obj_remove_style_all(x);
     lv_obj_set_size(x, 32, 32); lv_obj_set_pos(x, 340 - 26 - 16, 10); lv_obj_set_style_radius(x, LV_RADIUS_CIRCLE, 0);
@@ -291,7 +289,7 @@ static void face(lv_obj_t *a) {
 }
 void remote_screen(lv_obj_t *scr) {
     load_current();
-    learn_end(); pad = pad_line = 0;
+    learn_end(); pad = 0;
     pal_t p = pal();
     lv_obj_t *after = 0, *right = 0;
     lv_obj_t *a = ui_bar(scr, "TV Remote", NULL, &after, &right);
@@ -312,19 +310,17 @@ void remote_screen(lv_obj_t *scr) {
     face(a);
 }
 
-/* ---- the learn screen: the remote itself, its keys faint until learned. It asks for one key after another (the blue
- * one), tapping one asks for that. The code is caught in a thread (it waits with the IR
+/* ---- the learn screen: the remote itself, its keys faint until learned. A key tapped: an alert says what to do,
+ * and closes by itself once the code has come (or with Cancel). The code is caught in a thread (it waits with the IR
  * port); what it caught is taken over by a timer, on the screen's side. */
 static const char *const key_name[NKEYS] = { "Power", "Input", "Mute", "Menu", "Up", "Down", "Left", "Right", "OK", "Back", "Home", "Volume Up",
     "Volume Down", "Channel Up", "Channel Down", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "OK" };
-static const int8_t learn_order[] = { K_POWER, K_VOLU, K_VOLD, K_MUTE, K_CHU, K_CHD, K_INPUT, K_MENU, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_HOME };
-#define NORDER ((int)sizeof learn_order)
 #define MIN_CODE 11                                /* durations: fewer is a held key's repeat mark, or stray light */
 static volatile int learn_on, learn_runs, caught;  /* caught: how many are in code[] (the thread waits until taken) */
 static uint32_t code[MAXD];
 static int editing, unsaved, before;               /* an old one is changed; keys not saved yet; the remote in use before a new one */
 static uint32_t asked_at;
-static lv_timer_t *learn_timer; static lv_obj_t *skip;
+static lv_timer_t *learn_timer;
 static void learn_run(void *arg) {
     (void)arg;
     while (learn_on) {
@@ -348,54 +344,33 @@ static void learn_end(void) {
     lr_head_t h;
     if (!lr_head(lr_id, &h)) { lr_id = -1; current = before; if (current >= NBRANDS && !lr_load(current - NBRANDS)) use_default(); }   /* (a new one with nothing learned: never was) */
 }
-static void line_text(void) {                      /* the number pad's heading; Skip, while a key is waited for */
-    if (skip) { if (target >= 0) lv_obj_remove_flag(skip, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(skip, LV_OBJ_FLAG_HIDDEN); }
-    if (pad_line) {
-        char t[40]; int here = target >= K_0;
-        if (here) snprintf(t, sizeof t, "Press %s on your remote", key_name[target]);
-        lv_label_set_text(pad_line, here ? t : "Numbers");
-    }
+static void learn_cancel(void) { target = -1; learn_on = 0; }
+static void learn_pick(int k) {
+    static char t[48], m[96];
+    snprintf(t, sizeof t, "Learn %s", key_name[k]);
+    snprintf(m, sizeof m, "Point your remote at the top of the GamePad and press %s.", key_name[k]);
+    caught = 0; target = k; asked_at = wup_us();
+    wup_alert(t, m, "Cancel", NULL, learn_cancel, 0);
 }
-static void ask(int k) {
-    int was = target;
-    target = k; asked_at = wup_us();
-    if (was >= 0 && shown[was]) look(shown[was]);
-    if (k >= 0 && shown[k]) look(shown[k]);
-    line_text();
-}
-static int next_after(int k) {                     /* the next key not learned yet, in order (from the first for a key outside it) */
-    int at = -1;
-    for (int i = 0; i < NORDER; i++) if (learn_order[i] == k) at = i;
-    if (k >= 0 && at < 0) return -1;               /* (the numbers: one at a time, as tapped) */
-    for (int i = at + 1; i < NORDER; i++) if (!lr.n[learn_order[i]]) return learn_order[i];
-    return -1;
-}
-static void learn_pick(int k) { ask(k == target ? -1 : k); }      /* (the one waited for: stop) */
-static int same_code(const uint16_t *a, int na, const uint32_t *b, int nb) {   /* the last key's, still held */
-    int n = na < nb ? na : nb;
-    if (n > 60) n = 60;
-    for (int i = 0; i < n; i++) { uint32_t d = a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]; if (a[i] < 60000 && d > 200 + a[i] / 4u) return 0; }
-    return n >= MIN_CODE;
-}
-static int last_key = -1;
 static void learn_tick(lv_timer_t *t) {
-    if (ui_top() != learn_screen || !learning) { lv_timer_delete(t); learn_timer = 0; skip = 0; learn_end(); return; }
-    if (!learn_runs) { learn_runs = learn_on = 1; int th = wup_thread_start(learn_run, NULL, 4096, 0); if (th < 0) learn_runs = 0; else wup_thread_detach(th); }
-    if (target >= 0 && wup_us() - asked_at > 60000000u) ask(-1);       /* (a minute: it stops waiting) */
+    if (ui_top() != learn_screen || !learning) { lv_timer_delete(t); learn_timer = 0; learn_end(); return; }
+    if (target >= 0 && !wup_alert_shown()) learn_cancel();             /* (B) */
+    if (target < 0) { caught = 0; return; }
+    learn_on = 1;
+    if (!learn_runs) { learn_runs = 1; int th = wup_thread_start(learn_run, NULL, 4096, 0); if (th < 0) learn_runs = 0; else wup_thread_detach(th); }
+    if (wup_us() - asked_at > 60000000u) { learn_cancel(); wup_alert_close(); return; }   /* (a minute: it stops waiting) */
     if (!caught) return;
     int n = caught, k = target;
-    if (k < 0 || wup_alert_shown() || (last_key >= 0 && last_key != k && same_code(lr.us[last_key], lr.n[last_key], code, n))) { caught = 0; return; }
     if (n >= MAXD - 1)                             /* full, in the middle of a repeat: back to the last whole one */
         for (int i = n - 1; i >= MIN_CODE; i--) if ((i & 1) && code[i] >= 10000) { n = i; break; }
     for (int i = 0; i < n; i++) lr.us[k][i] = (uint16_t)(code[i] > 65535 ? 65535 : code[i]);
     lr.n[k] = (uint16_t)n;
-    caught = 0; last_key = k; unsaved = 1; ui_defer(learn_save);
+    learn_cancel(); caught = 0; unsaved = 1; ui_defer(learn_save);
+    wup_alert_close();
     char txt[40]; snprintf(txt, sizeof txt, "%s Learned", key_name[k]); wup_notice(txt, 1);
-    ask(next_after(k));
     if (shown[k]) look(shown[k]);
 }
 static void on_done(lv_event_t *e) { (void)e; ui_pop(); }
-static void on_skip(lv_event_t *e) { (void)e; sound_click(); if (target >= 0) ask(next_after(target)); }
 static void delete_go(void) {
     char p[24]; lr_path(p, lr_id);
     unsaved = 0; learning = 0; learn_on = 0; target = -1;
@@ -407,22 +382,17 @@ static void delete_go(void) {
 static void on_delete(lv_event_t *e) {
     (void)e;
     static char t[48]; snprintf(t, sizeof t, "Delete \"%s\"?", lr.h.name);
-    ask(-1);
     wup_alert(t, "The buttons it learned are deleted too.", "Delete", "Cancel", delete_go, 1);
 }
 static void learn_screen(lv_obj_t *scr) {
     pal_t p = pal();
-    pad = pad_line = 0; memset(shown, 0, sizeof shown);
-    learning = 1; last_key = -1; target = -1; caught = 0; learn_on = 1;
+    pad = 0; memset(shown, 0, sizeof shown);
+    learning = 1; target = -1; caught = 0;
     lv_obj_t *right = 0;
     lv_obj_t *a = ui_bar(scr, lr.h.name, NULL, NULL, &right);
-    skip = 0;
     if (editing) pill_button(right, "Delete", p.key2, p.power, on_delete);
-    else skip = pill_button(right, "Skip", p.key2, p.ink, on_skip);
     pill_button(right, "Done", BLUE, lv_color_white(), on_done);
-    target = editing ? -1 : next_after(-1); asked_at = wup_us();
     face(a);
-    line_text();
     if (!learn_timer) learn_timer = lv_timer_create(learn_tick, 50, NULL);
 }
 static void on_edit(lv_event_t *e) { (void)e; editing = 1; before = current; ui_push(learn_screen); }

@@ -81,7 +81,7 @@ it and run it:
     python3 ../wup-menu/tools/mkflash.py ../wup-firmware/flash.bin build/cfw.bin   # (wup-menu: the Homebrew Menu)
     ./wup-emu --flash build/cfw.bin      # hold X (= A on the keyboard) while it starts
 
-`emulator/tools/mkpair.py` writes a pairing record into the emulated EEPROM; `emulator/tools/console.py`
+`tools/mkpair.py` writes a pairing record into the emulated EEPROM; `tools/console.py`
 talks to the emulated pad over the emulator's UDP bridge (`NET_HOST`).
 
 Debug aids added for this: `FLASH_LOG=1` (every flash read, `FLASH_LOG_STACK=1` adds callers),

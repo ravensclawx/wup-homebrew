@@ -7,8 +7,6 @@ __pycache__/
 # working notes for Claude Code: local only
 CLAUDE.md
 # apps with repositories of their own, checked out next to the platform
-/wup-boy/
-/wup-stream/
 /wup-doom/
 /wup-retroarch/
 /wup-melonds/

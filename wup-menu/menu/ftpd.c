@@ -7,7 +7,7 @@
  * /config (the menu's settings) is hidden and refused.
  *
  * Structure: the protocol core works on endpoints through a few transport functions (io_*); the lwIP glue at the
- * end provides them on the pad, tools/ftptest/ftphost.c on the Mac (the same core, tested with real FTP clients).
+ * end provides them on the pad, tools/ftptest/ftphost.c on a computer (the same core, tested with real FTP clients).
  * Received data is queued in lwIP's callbacks; all work happens in ftpd_step(), outside lwIP. */
 #include <stdint.h>
 #include <string.h>

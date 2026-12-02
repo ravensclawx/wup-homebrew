@@ -30,7 +30,6 @@ custom firmware is installed, updates go over Wi-Fi (`tools/install.py`).
 | `gamepad_flash.py` | **use this**: backup / install-cfw / restore / compare, with the safety checks |
 | `wuptool/wuptool.py` | the original tool (interactive menu and all the other commands) |
 | `wuptool/wuptool.bin` | the UART-boot payload it uploads (source in `wuptool/source/`; `make` needs arm-none-eabi-gcc) |
-| `wuptool/patches/` | earlier Wi-Fi patches (standard WPA2 OUI, PTK rotation, CRC fix). Not needed for the custom firmware |
 | `../wup-firmware/backups/` | where backups go (they contain your pairing key: never in a repository) |
 
 Needs: `pip3 install pyserial`, and LLVM for building the CFW.

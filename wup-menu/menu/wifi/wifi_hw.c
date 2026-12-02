@@ -37,23 +37,39 @@ static void scan_params(u8 *p, const u16 *chans, int nch) {     /* wl_scan_param
     *(u32 *)(p + 64) = (u32)nch;
     for (int i = 0; i < nch; i++) __builtin_memcpy(p + 68 + 2 * i, &chans[i], 2);
 }
-/* a network the radio cannot join: its RSN element (48) offers no WPA2-PSK (AKM 00-0F-AC:2), only WPA3 (SAE) and the
-   like, or requires management frame protection (RSN capabilities bit 6). The radio's firmware (4.219.233) has neither */
-static int wpa3_only(const u8 *ie, u32 len) {
+/* Why the radio can't join a network, from its beacon's elements (WIFI_*: wifi_hw.h). The radio's firmware (4.219.233)
+   joins open networks and WPA2-PSK with AES; it has no SAE (WPA3) or management frame protection, no 802.1X, no WEP or
+   TKIP-only WPA, and it is run as 802.11a (kernel/src/wifi.c, nmode 0). */
+static int is_oui(const u8 *p, u8 t) { return p[0] == 0x00 && p[1] == 0x0f && p[2] == 0xac && p[3] == t; }
+static int cant_join(const u8 *ie, u32 len, int privacy, int *sec) {
+    int rsn = 0, wpa = 0;
+    *sec = privacy ? WIFI_SEC_WPA2 : WIFI_SEC_OPEN;
     for (u32 o = 0; o + 2 <= len && o + 2 + ie[o + 1] <= len; o += 2 + ie[o + 1]) {
+        const u8 *e = ie + o + 2; u32 l = ie[o + 1];
+        if (ie[o] == 1 || ie[o] == 50)                                     /* rates: a BSS membership selector (basic bit +
+                                                                              127 HT, 126 VHT, 122 HE): only those join */
+            for (u32 i = 0; i < l; i++) if (e[i] == 0xff || e[i] == 0xfe || e[i] == 0xfa) return WIFI_NO_LEGACY;
+        if (ie[o] == 221 && l >= 4 && e[0] == 0x00 && e[1] == 0x50 && e[2] == 0xf2 && e[3] == 1) wpa = 1;   /* old WPA */
         if (ie[o] != 48) continue;
-        const u8 *e = ie + o + 2; u32 l = ie[o + 1], p = 2 + 4;            /* version, group cipher */
-        if (p + 2 > l) return 0;
+        rsn = 1;
+        u32 p = 2 + 4;                                                     /* version, group cipher */
+        if (p + 2 > l) continue;
         u32 np = e[p] | e[p + 1] << 8; p += 2 + 4 * np;                    /* pairwise ciphers */
-        if (p + 2 > l) return 0;
+        if (p + 2 > l) continue;
         u32 na = e[p] | e[p + 1] << 8; p += 2;
-        int psk = 0;
-        for (u32 i = 0; i < na && p + 4 <= l; i++, p += 4)
-            if (e[p] == 0x00 && e[p + 1] == 0x0f && e[p + 2] == 0xac && e[p + 3] == 2) psk = 1;
+        int psk = 0, eap = 0;
+        for (u32 i = 0; i < na && p + 4 <= l; i++, p += 4) {
+            if (is_oui(e + p, 2)) psk = 1;
+            if (is_oui(e + p, 8)) *sec = WIFI_SEC_WPA2_WPA3;               /* (SAE beside PSK: WPA2/WPA3) */
+            if (is_oui(e + p, 1) || is_oui(e + p, 5) || is_oui(e + p, 3)) eap = 1;   /* 802.1X (and its SHA-256, FT) */
+        }
         int mfpr = p + 2 <= l && (e[p] & 0x40);
-        return !psk || mfpr;
+        if (!psk) return eap ? WIFI_NO_ENTERPRISE : WIFI_NO_WPA3;
+        if (mfpr) return WIFI_NO_WPA3;
     }
-    return 0;
+    if (!rsn && wpa) return WIFI_NO_WPA1;
+    if (!rsn && privacy) return WIFI_NO_WEP;
+    return WIFI_OK;
 }
 static void merge(const u8 *res, wifi_net *out, int *n, int max) {
     u32 buflen = *(const u32 *)res, count = *(const u32 *)(res + 8), off = 12;
@@ -71,7 +87,8 @@ static void merge(const u8 *res, wifi_net *out, int *n, int max) {
                 __builtin_memcpy(out[j].ssid, b + 19, sl); out[j].ssid[sl] = 0; out[j].ssid_len = (u8)sl;
                 __builtin_memcpy(out[j].bssid, b + 8, 6); out[j].channel = ch; out[j].rssi = rssi; out[j].secured = sec;
                 u32 io = *(const u16 *)(b + 116), il = *(const u32 *)(b + 120);   /* (wl_bss_info 108, this firmware: its IEs at 124) */
-                out[j].wpa3 = io >= 100 && io + il <= blen ? wpa3_only(b + io, il) : 0;
+                out[j].sec = sec ? WIFI_SEC_WPA2 : WIFI_SEC_OPEN;
+                out[j].cant = io >= 100 && io + il <= blen ? cant_join(b + io, il, sec, &out[j].sec) : 0;
             }
         }
         off += blen;

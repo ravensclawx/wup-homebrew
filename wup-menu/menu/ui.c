@@ -421,6 +421,12 @@ static void joined_screen(lv_obj_t *scr) {
     row(l, LV_SYMBOL_TRASH, "Forget This Network", NULL, on_forget, NULL);
 }
 static void on_joined(lv_event_t *e) { (void)e; push(joined_screen); }
+static const char *wifi_label(const wifi_net *n) {  /* (the list: its security, or why it can't be joined, in a word) */
+    static const char *const cant[] = { NULL, "WPA3", "Enterprise", "WEP", "WPA", "Wi-Fi 4+ Only" };
+    static const char *const sec[] = { "Open", "WPA2", "WPA2/WPA3" };
+    if (n->cant > 0 && n->cant < 6) return cant[n->cant];
+    return n->sec >= 0 && n->sec < 3 ? sec[n->sec] : NULL;
+}
 static void on_net(lv_event_t *e) {
     net_pick = (int)(intptr_t)lv_event_get_user_data(e);
     const wifi_net *n = &nets[net_pick];
@@ -429,10 +435,15 @@ static void on_net(lv_event_t *e) {
     on_it = !strcmp(n->ssid, M.cfg.ssid);
 #endif
     if (on_it) { push(joined_screen); return; }    /* the one it is on: its page */
-    if (n->wpa3) {                                 /* (the radio cannot: wifi_hw.c, wpa3_only) */
-        char t[64]; snprintf(t, sizeof t, "Can't Join \"%s\"", n->ssid);
-        wup_alert(t, "This network uses WPA3 only, which the GamePad's Wi-Fi doesn't support. Set the router or hotspot to "
-                     "WPA2, or WPA2/WPA3.", "OK", NULL, NULL, 0);
+    if (n->cant) {                                 /* (the radio cannot: wifi_hw.c, cant_join) */
+        static char t[64]; snprintf(t, sizeof t, "Can't Join \"%s\"", n->ssid);
+        static const char *const why[] = { "",
+            "This network uses WPA3 security, which the GamePad doesn't support. Change the router's security to WPA2 or WPA2/WPA3.",
+            "This network requires a username and password, which the GamePad doesn't support.",
+            "This network uses WEP security, which the GamePad doesn't support. Change the router's security to WPA2.",
+            "This network uses WPA security, which the GamePad doesn't support. Change the router's security to WPA2.",
+            "This network only allows newer devices. Turn off the router's \"802.11n only\" or \"802.11ac/ax only\" mode." };
+        wup_alert(t, why[n->cant < 6 ? n->cant : 0], "OK", NULL, NULL, 0);
         return;
     }
     if (n->secured) { char t[64]; snprintf(t, sizeof t, "Enter the password for \"%s\"", n->ssid); ask_password(t, start_join); }
@@ -478,7 +489,7 @@ static void wifi_screen(lv_obj_t *scr) {
         here = !strcmp(nets[i].ssid, M.cfg.ssid);
 #endif
         listed |= here;
-        row(l, here ? LV_SYMBOL_OK : LV_SYMBOL_WIFI, nets[i].ssid, nets[i].wpa3 ? "WPA3" : NULL, on_net, (void *)(intptr_t)i);   /* (joined: a checkmark) */
+        row(l, here ? LV_SYMBOL_OK : LV_SYMBOL_WIFI, nets[i].ssid, wifi_label(&nets[i]), on_net, (void *)(intptr_t)i);   /* (joined: a checkmark) */
     }
     if (M.ip[0] && !listed) row(l, LV_SYMBOL_OK, M.cfg.ssid, NULL, on_joined, NULL);               /* (joined, and hiding its name) */
     lv_obj_t *o = row(l, LV_SYMBOL_WIFI, "Other\xE2\x80\xA6", NULL, on_other, NULL);

@@ -5,8 +5,10 @@
 #define WIFI_COUNTRY "US"
 #include <stdint.h>
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
-typedef struct { char ssid[33]; u8 ssid_len, bssid[6]; int channel, rssi, secured, wpa3; } wifi_net;   /* wpa3: WPA3 only, or management
-                                                     frame protection required: the radio has neither (its firmware, 4.219) */
+/* why the GamePad can't join a network (from its beacon), or 0: it can */
+enum { WIFI_OK, WIFI_NO_WPA3, WIFI_NO_ENTERPRISE, WIFI_NO_WEP, WIFI_NO_WPA1, WIFI_NO_LEGACY };
+enum { WIFI_SEC_OPEN, WIFI_SEC_WPA2, WIFI_SEC_WPA2_WPA3 };   /* what a network it can join uses (the list's label) */
+typedef struct { char ssid[33]; u8 ssid_len, bssid[6]; int channel, rssi, secured, cant, sec; } wifi_net;
 extern void (*wifi_wait)(int ms);                 /* how to wait (default: a plain sleep) */
 int wifi_bringup(void);                           /* 0 = interface up */
 int wifi_scan(wifi_net *out, int max);            /* 5 GHz networks, strongest first; < 0 = error */

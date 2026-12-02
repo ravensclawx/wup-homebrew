@@ -37,6 +37,24 @@ static void scan_params(u8 *p, const u16 *chans, int nch) {     /* wl_scan_param
     *(u32 *)(p + 64) = (u32)nch;
     for (int i = 0; i < nch; i++) __builtin_memcpy(p + 68 + 2 * i, &chans[i], 2);
 }
+/* a network the radio cannot join: its RSN element (48) offers no WPA2-PSK (AKM 00-0F-AC:2), only WPA3 (SAE) and the
+   like, or requires management frame protection (RSN capabilities bit 6). The radio's firmware (4.219.233) has neither */
+static int wpa3_only(const u8 *ie, u32 len) {
+    for (u32 o = 0; o + 2 <= len && o + 2 + ie[o + 1] <= len; o += 2 + ie[o + 1]) {
+        if (ie[o] != 48) continue;
+        const u8 *e = ie + o + 2; u32 l = ie[o + 1], p = 2 + 4;            /* version, group cipher */
+        if (p + 2 > l) return 0;
+        u32 np = e[p] | e[p + 1] << 8; p += 2 + 4 * np;                    /* pairwise ciphers */
+        if (p + 2 > l) return 0;
+        u32 na = e[p] | e[p + 1] << 8; p += 2;
+        int psk = 0;
+        for (u32 i = 0; i < na && p + 4 <= l; i++, p += 4)
+            if (e[p] == 0x00 && e[p + 1] == 0x0f && e[p + 2] == 0xac && e[p + 3] == 2) psk = 1;
+        int mfpr = p + 2 <= l && (e[p] & 0x40);
+        return !psk || mfpr;
+    }
+    return 0;
+}
 static void merge(const u8 *res, wifi_net *out, int *n, int max) {
     u32 buflen = *(const u32 *)res, count = *(const u32 *)(res + 8), off = 12;
     if (buflen > RES_MAX) buflen = RES_MAX;
@@ -52,6 +70,8 @@ static void merge(const u8 *res, wifi_net *out, int *n, int max) {
             if (j < *n && rssi > out[j].rssi) {
                 __builtin_memcpy(out[j].ssid, b + 19, sl); out[j].ssid[sl] = 0; out[j].ssid_len = (u8)sl;
                 __builtin_memcpy(out[j].bssid, b + 8, 6); out[j].channel = ch; out[j].rssi = rssi; out[j].secured = sec;
+                u32 io = *(const u16 *)(b + 116), il = *(const u32 *)(b + 120);   /* (wl_bss_info 108, this firmware: its IEs at 124) */
+                out[j].wpa3 = io >= 100 && io + il <= blen ? wpa3_only(b + io, il) : 0;
             }
         }
         off += blen;

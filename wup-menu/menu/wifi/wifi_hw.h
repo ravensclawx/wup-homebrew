@@ -5,7 +5,8 @@
 #define WIFI_COUNTRY "US"
 #include <stdint.h>
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
-typedef struct { char ssid[33]; u8 ssid_len, bssid[6]; int channel, rssi, secured; } wifi_net;
+typedef struct { char ssid[33]; u8 ssid_len, bssid[6]; int channel, rssi, secured, wpa3; } wifi_net;   /* wpa3: WPA3 only, or management
+                                                     frame protection required: the radio has neither (its firmware, 4.219) */
 extern void (*wifi_wait)(int ms);                 /* how to wait (default: a plain sleep) */
 int wifi_bringup(void);                           /* 0 = interface up */
 int wifi_scan(wifi_net *out, int max);            /* 5 GHz networks, strongest first; < 0 = error */

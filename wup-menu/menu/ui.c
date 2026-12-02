@@ -429,6 +429,12 @@ static void on_net(lv_event_t *e) {
     on_it = !strcmp(n->ssid, M.cfg.ssid);
 #endif
     if (on_it) { push(joined_screen); return; }    /* the one it is on: its page */
+    if (n->wpa3) {                                 /* (the radio cannot: wifi_hw.c, wpa3_only) */
+        char t[64]; snprintf(t, sizeof t, "Can't Join \"%s\"", n->ssid);
+        wup_alert(t, "This network uses WPA3 only, which the GamePad's Wi-Fi doesn't support. Set the router or hotspot to "
+                     "WPA2, or WPA2/WPA3.", "OK", NULL, NULL, 0);
+        return;
+    }
     if (n->secured) { char t[64]; snprintf(t, sizeof t, "Enter the password for \"%s\"", n->ssid); ask_password(t, start_join); }
     else { kb_text[0] = 0; start_join(); }
 }
@@ -472,7 +478,7 @@ static void wifi_screen(lv_obj_t *scr) {
         here = !strcmp(nets[i].ssid, M.cfg.ssid);
 #endif
         listed |= here;
-        row(l, here ? LV_SYMBOL_OK : LV_SYMBOL_WIFI, nets[i].ssid, NULL, on_net, (void *)(intptr_t)i);   /* (joined: a checkmark) */
+        row(l, here ? LV_SYMBOL_OK : LV_SYMBOL_WIFI, nets[i].ssid, nets[i].wpa3 ? "WPA3" : NULL, on_net, (void *)(intptr_t)i);   /* (joined: a checkmark) */
     }
     if (M.ip[0] && !listed) row(l, LV_SYMBOL_OK, M.cfg.ssid, NULL, on_joined, NULL);               /* (joined, and hiding its name) */
     lv_obj_t *o = row(l, LV_SYMBOL_WIFI, "Other\xE2\x80\xA6", NULL, on_other, NULL);

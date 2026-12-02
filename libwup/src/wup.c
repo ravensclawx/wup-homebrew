@@ -105,26 +105,39 @@ __attribute__((section(".text.entry"), target("arm"), noinline)) int _wup_entry(
 #include "wupfmt.h"
 static char exec_arg[192];
 static wup_hdr_t exec_hdr;
-int wup_exec(const char *path, const char *arg) {
-    wup_hdr_t *h = &exec_hdr;
-    memset(h, 0, sizeof *h);
-    int n = fs_read(path, 0, h, sizeof *h);
+static const u8 *exec_mem;
+static int exec_check(const wup_hdr_t *h, int n, const char *path, const char *arg) {
     if (n < WUP_HDR_V1 || h->magic != WUP_MAGIC || !h->code_size || h->code_size > WUP_STAGE_MAX) return -1;
-    if (h->hdr_size < WUP_HDR_V3) h->code_raw = h->flags = 0;
+    if (h->hdr_size < WUP_HDR_V3) exec_hdr.code_raw = exec_hdr.flags = 0;
     if (h->code_raw > WUP_HANDOFF_WORK_MAX) return -2;
     if (!(h->flags & WUP_FLAG_KERNEL)) return -3;       /* a v1 app (built for Nintendo's firmware): not runnable */
     strncpy(exec_path, path, sizeof exec_path - 1);
     strncpy(exec_arg, arg ? arg : "", sizeof exec_arg - 1);
     return 0;
 }
+int wup_exec(const char *path, const char *arg) {
+    wup_hdr_t *h = &exec_hdr;
+    memset(h, 0, sizeof *h);
+    exec_mem = 0;
+    return exec_check(h, fs_read(path, 0, h, sizeof *h), path, arg);
+}
+int wup_exec_mem(const void *wup, uint32_t size, const char *arg) {
+    memset(&exec_hdr, 0, sizeof exec_hdr);
+    if (size < sizeof exec_hdr) return -1;
+    memcpy(&exec_hdr, wup, sizeof exec_hdr);
+    if (exec_hdr.code_off > size || exec_hdr.code_size > size - exec_hdr.code_off) return -1;
+    exec_mem = wup;
+    return exec_check(&exec_hdr, (int)sizeof exec_hdr, "(memory)", arg);
+}
 static int stage_exec(void) {
     volatile wup_handoff_t *pb = WUP_HANDOFF;
     u8 *dst = (u8 *)WUP_HANDOFF_STAGE;
-    if (fs_read(exec_path, exec_hdr.code_off, dst, exec_hdr.code_size) != (int)exec_hdr.code_size) return -1;
+    if (exec_mem) memcpy(dst, exec_mem + exec_hdr.code_off, exec_hdr.code_size);
+    else if (fs_read(exec_path, exec_hdr.code_off, dst, exec_hdr.code_size) != (int)exec_hdr.code_size) return -1;
     if (crc32(dst, exec_hdr.code_size) != exec_hdr.code_crc) return -2;
     cache_clean(dst, exec_hdr.code_size);
     pb->stage_size = exec_hdr.code_size; pb->stage_raw = exec_hdr.code_raw;
-    for (int i = 0; i < 64; i++) pb->app_path[i] = i < 63 ? exec_path[i] : 0;
+    for (int i = 0; i < 64; i++) pb->app_path[i] = i < 63 && !exec_mem ? exec_path[i] : 0;
     for (int i = 0; i < 192; i++) pb->arg[i] = i < 191 ? exec_arg[i] : 0;
     return 0;
 }

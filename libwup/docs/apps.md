@@ -4,7 +4,7 @@
 
 - **Hold A** while turning the pad on, or set Settings > System > Boot to Autoboot. Without that the pad boots the
   stock firmware. Press POWER to turn it off.
-- **A** opens the selected app, **X** Settings, **Y** the Netloader, **B** goes back.
+- **A** opens the selected app, **X** Settings, **Y** the Netloader, **B** goes back, **-** the Streamer, **+** the App Store, **TV** the TV remote.
 - Settings: **Network** (Wi-Fi, File Sharing), **Appearance**, **Brightness** (10 to 100 %; the console's own setting is never touched), **System** (Boot, Date & Time, Developer Mode, firmware, storage).
 - **File Sharing** is FTP on port 21 (passive): `ftp://<pad IP>` in any FTP app. With a password the user name is
   `pad`. Apps copied to `/apps` appear by themselves.
@@ -54,7 +54,7 @@ It defines `WUP_APP("Title")` and `main()`; returning from `main` goes back to t
 | **Large apps** (`large = yes`) | screen 0's 820 KB joins the heap (one screen, shown as it is drawn), mapped write-back while the app runs; on the 8-bit screen, `wup_large_take_screen_rest()` adds the rest of screen 1 (404 KB). TLSF. Not with LVGL. For ports of large programs (RetroArch) |
 | **C++** (`.cpp` sources) | C++17 without exceptions or RTTI, libc++'s headers, static constructors; `printf = float` or `double` for `%f` |
 | **Shared libraries** (`dl = yes`, `<dlfcn.h>`) | `dlopen`, `dlsym`, `dlclose`, `dlerror`: ARM ELF shared objects loaded into the heap and bound to the app's own C library and runtimes. A library is a folder with `shared = yes` (it builds `<name>.so`); the app lists them in `libraries =` and what they import in `dl_exports = @.../imports.txt`. RetroArch's cores are loaded this way |
-| **Another app** | `wup_exec(path, arg)` |
+| **Another app** | `wup_exec(path, arg)`, or `wup_exec_mem(wup, size, arg)` for one in memory |
 | **Unzip** | `wup_inflate()`: raw deflate (a zip entry) |
 
 Call `wup_sleep()` (or `wup_lvgl_run()`) in every loop: it gives the kernel's other tasks a turn (and runs

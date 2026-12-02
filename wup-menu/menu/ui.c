@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
 #include "menu.h"
 #include "wup_hw.h"
 #include "wupfmt.h"
@@ -763,6 +766,62 @@ static void reset_screen(lv_obj_t *scr) {
     note(l, "Apps, their data, Wi-Fi and all settings are erased. wup-homebrew itself stays.");
 }
 
+/* ---- the Streamer: waits here for a computer's program (libwupstream) to connect, then starts the Streamer the menu
+   carries (menu_stream), which has the GamePad to itself; it ends back here (WUP_HO_STREAMER), HOME at home. The waiting
+   is the Streamer's own (streamer/main.c: the protocol): it says it is here once a second, and takes the first hello. */
+static lv_obj_t *str_title, *str_sub, *str_spin;
+static int str_sock = -1, str_state;               /* what is shown: 0 nothing yet, 1 no Wi-Fi, 2 joining, 3 ready */
+static void str_close(void) { if (str_sock >= 0) close(str_sock); str_sock = -1; str_title = 0; str_state = 0; }
+static void str_show(int state, int spin, const char *title, const char *sub) {
+    if (state == str_state) return;
+    str_state = state;
+    if (spin) lv_obj_remove_flag(str_spin, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(str_spin, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(str_title, title); lv_label_set_text(str_sub, sub);
+    if (sub[0]) lv_obj_remove_flag(str_sub, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(str_sub, LV_OBJ_FLAG_HIDDEN);
+}
+static void streamer_step(void);
+static void streamer_screen(lv_obj_t *scr) {
+    str_title = busy(page(scr, "Streamer", "B Back"), "", "", &str_sub, &str_spin);
+    str_state = 0;
+    streamer_step();
+}
+static void streamer_step(void) {
+    static uint32_t beacon;
+    if (!str_title) return;
+#ifdef MENU_PREVIEW
+    strcpy(M.ip, "192.168.4.104");
+    str_show(3, 1, "Ready to Connect", "Open a WUP Stream app on your computer."); return;
+#endif
+    if (!M.ip[0]) {
+        if (str_sock >= 0) { close(str_sock); str_sock = -1; }
+        if (M.cfg.wifi_saved) str_show(2, 1, "Joining Wi-Fi\xE2\x80\xA6", ""); else str_show(1, 0, "Wi-Fi Not Connected", "Join a network in Settings.");
+        return;
+    }
+    if (str_sock < 0) {
+        int one = 1;
+        struct sockaddr_in me = { .sin_family = AF_INET, .sin_port = htons(50000), .sin_addr.s_addr = INADDR_ANY };
+        str_sock = socket(AF_INET, SOCK_DGRAM, 0);
+        if (str_sock < 0) return;
+        setsockopt(str_sock, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+        if (bind(str_sock, (struct sockaddr *)&me, sizeof me)) { close(str_sock); str_sock = -1; return; }
+        beacon = 0;
+        str_show(3, 1, "Ready to Connect", "Open a WUP Stream app on your computer.");
+    }
+    if (!beacon || lv_tick_elaps(beacon) >= 1000) {
+        struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(50001), .sin_addr.s_addr = 0xffffffffu };
+        sendto(str_sock, "B\3\0", 4, 0, (struct sockaddr *)&to, sizeof to);
+        beacon = lv_tick_get(); if (!beacon) beacon = 1;
+    }
+    unsigned char h[64]; int n;
+    while ((n = (int)recv(str_sock, h, sizeof h, MSG_DONTWAIT)) > 0) {
+        if (n < 32 || h[0] != 'H' || h[1] != 3) continue;
+        close(str_sock); str_sock = -1;                /* (the port is the Streamer's now) */
+        const char *err = menu_stream();
+        if (err) { str_close(); pop(); wup_alert("The Streamer Can't Be Opened", err, "OK", NULL, NULL, 0); }
+        return;
+    }
+}
+
 /* ---- the Netloader: an app sent from a computer (tools/wuplink.py). One thing in the middle of the screen: a
    symbol, a line saying what is happening, a smaller one below it, and the bar while an app arrives. */
 static lv_obj_t *nl_icon, *nl_title, *nl_sub, *nl_bar;
@@ -942,7 +1001,7 @@ static void on_app(lv_event_t *e) {
 }
 static void on_focus(lv_event_t *e) { home_sel = (int)(intptr_t)lv_event_get_user_data(e); }
 static void home_screen(lv_obj_t *scr) {
-    lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "+ App Store    Y Netloader    X Settings    A Open" : "+ App Store    Y Netloader    X Settings");
+    lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "- Streamer    + App Store    Y Netloader    X Settings    A Open" : "- Streamer    + App Store    Y Netloader    X Settings");
     for (int i = 0; i < ICONS; i++) {              /* (an app gone, or another in its place: its icon made again) */
         const char *now = i < apps_count && apps_list[i].icon_off ? apps_list[i].path : "";
         if (icon[i] && strcmp(icon_of[i], now)) { wup_icon_free(icon[i]); icon[i] = 0; icon_of[i][0] = 0; }
@@ -1008,6 +1067,7 @@ void ui_start(int selected, unsigned flags) {
     focus_at[0] = home_sel;
     apply_theme();
     stack[0] = home_screen; depth = 0;
+    if (flags & WUP_HO_STREAMER) { stack[1] = streamer_screen; focus_at[1] = 0; depth = 1; }   /* (it ended: ready for the next) */
     sound_init(); lv_group_set_focus_cb(lv_group_get_default(), on_group_focus);
     wup_alert_sound = sound_note;
     show();
@@ -1044,13 +1104,16 @@ void ui_step(void) {
     if (stack[depth] == kb_screen && kb_obj) kb_buttons(pressed, &pressed);   /* the keyboard: B, Y, X, -, +, L and R type */
     if (pressed & WUP_B) {
         if (stack[depth] == netloader_screen) { wuplink_close(); nl_title = 0; }
+        if (stack[depth] == streamer_screen) str_close();
         pop();
     } else if (!depth && (pressed & WUP_X)) push(settings_screen);
     else if (!depth && (pressed & WUP_Y)) push(netloader_screen);
+    else if (!depth && (pressed & WUP_MINUS)) push(streamer_screen);
     else if (!depth && (pressed & WUP_PLUS)) store_open();
     else if (stack[depth] == store_screen && st_loaded && (pressed & WUP_Y)) push(repos_screen);
     else if (stack[depth] == repos_screen && (pressed & WUP_X)) repo_remove(focused_index());   /* (the rows: the repositories first) */
     if (stack[depth] == netloader_screen) netloader_step();
+    if (stack[depth] == streamer_screen) streamer_step();
     if (++ticks % 100 == 0) {
         sys_power(&M.power); status_text();
     }

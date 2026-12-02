@@ -153,13 +153,31 @@ static void autojoin_step(void) {
 }
 
 /* ---- starting and installing apps */
-const char *menu_start(const char *path) {
-    volatile wup_handoff_t *pb = WUP_HANDOFF;
+static void handoff(void);
+static const char *busy_now(void) {
     if (dbgsrv_active()) return "A computer is connected in Developer Mode. Try again when it's done.";   /* (an install over
                                                        Wi-Fi is the menu's own: leaving would cut it off, half written) */
+    return 0;
+}
+extern const unsigned char streamer_wup[]; extern const uint32_t streamer_wup_size;   /* (tools/mkstreamer.py) */
+const char *menu_stream(void) {
+    const char *why = busy_now();
+    if (why) return why;
+    if (wup_exec_mem(streamer_wup, streamer_wup_size, 0)) return "It may be damaged.";
+    handoff();
+    return 0;
+}
+const char *menu_start(const char *path) {
+    const char *why = busy_now();
+    if (why) return why;
     int e = wup_exec(path, 0);
     if (e == -3) return "It was made for an older version of the Homebrew Menu. Look for a newer one.";
     if (e) return "It may be damaged.";
+    handoff();
+    return 0;
+}
+static void handoff(void) {                            /* what the next app is told; then the menu ends */
+    volatile wup_handoff_t *pb = WUP_HANDOFF;
     pb->flags = (radio_ready ? WUP_HO_RADIO_READY : 0) | (M.ip[0] ? WUP_HO_WIFI_JOINED : 0) | ui_updates();
     pb->menu_sel = (uint32_t)ui_selected();
     pb->light = (uint8_t)(M.cfg.brightness * 10 + 1);
@@ -174,7 +192,6 @@ const char *menu_start(const char *path) {
         pb->flags |= WUP_HO_NET_INFO;
     }
     leaving = 1;
-    return 0;
 }
 /* an app's folder name from its title, as the .wup name the tools give it: "Game Boy" -> "game_boy" */
 static void slug(char *o, const char *name) {

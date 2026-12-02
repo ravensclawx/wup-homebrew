@@ -27,6 +27,7 @@ void menu_poll(void);                      /* the network and the services: call
 void menu_wait(int ms);                    /* draw, handle input and menu_poll for ms (not from inside an LVGL event) */
 const char *menu_country(void);            /* the Wi-Fi country for the region chosen (automatic: the GamePad's own) */
 int menu_europe(void);                     /* automatic picks Europe */
+const char *menu_stream(void);             /* the Streamer, when the menu's loop ends; NULL = it will */
 int menu_radio(void);                      /* the radio patched and up: 0 = ready */
 const char *menu_connect(const wifi_net *n, const char *pass);   /* NULL = connected (the list shows it: a checkmark) */
 const char *menu_start(const char *wup_path);     /* start an app when the menu's loop ends; NULL = it will */

@@ -36,6 +36,7 @@ known to work together.
 | The Homebrew Menu, App Store, Software Update | `wup-menu/menu/`, `wup-menu/common/` | `python3 ../libwup/tools/wupbuild.py menu` (in `wup-menu/`) | `tools/mkflash.py` + wup-emu, or `tools/install.py` over Wi-Fi |
 | What runs at power-on (the early hook) | `wup-menu/boot/` | `wup-menu/tools/mkflash.py` builds it | wup-emu only, then UART |
 | The Wii U installer | `wup-menu-installer/` | `python3 build.py` (Docker) | `test/test_fwpatch.py`, then wup-emu |
+| Streaming from a computer | `wup-menu/streamer/` (the GamePad's side, in the menu), `libwupstream/` (the computer's) | with the menu; `sh build.sh` (in `libwupstream/`) | `libwupstream/tools/standin.py`, then a pad |
 | The emulator | `wup-emu/` | `make` | itself |
 | The website | `website/` | nothing to build | open `index.html`; published from the `gh-pages` branch: `git subtree push --prefix website origin gh-pages` |
 

@@ -43,6 +43,7 @@ int main(void);
 /* start another app when this one ends: check the .wup now (0 = fine), then return from main(). arg: a file for it
    to open (its wup_arg()), or NULL. The app after that one is the menu again. */
 int wup_exec(const char *wup_path, const char *arg);
+int wup_exec_mem(const void *wup, uint32_t size, const char *arg);   /* the same, from a .wup in memory (it must stay there until main returns) */
 const wup_handoff_t *wup_handoff(void);                     /* the menu's hand-off (app path, argument) */
 /* Where the app lives, like argv[0] on the Switch: "/apps/game_boy/game_boy.wup". Keep the app's data
    in its folder (wup_app_dir: "/apps/game_boy"), so deleting the folder removes everything. */

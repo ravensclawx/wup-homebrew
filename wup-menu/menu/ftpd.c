@@ -173,6 +173,11 @@ static void command(sess_t *s, char *cmd, char *arg) {
     if (!strcmp(cmd, "PASV") || !strcmp(cmd, "EPSV")) {
         int port = FTP_PASV_PORT + (int)(s - ss);
         if (s->data) { io_close(s->data); s->data = 0; }
+        if (s->op == OP_NONE) {                         /* what a transfer that did not happen (a file not found) left: an upload
+                                                           took it for its own, and the file came out empty */
+            ep_t *old;
+            while (s->pasv && (old = io_accept(s->pasv))) io_close(old);
+        }
         if (!s->pasv && !(s->pasv = io_listen(port))) { reply(s, "425 Cannot open a data port."); return; }
         if (cmd[0] == 'E') { char *o = cat(line, "229 Entering Extended Passive Mode (|||"); o = catn(o, (unsigned long)port); cat(o, "|)"); }
         else {

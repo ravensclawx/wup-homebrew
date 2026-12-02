@@ -338,7 +338,22 @@ static void kb_key(lv_event_t *e) {                 /* a click for every move (h
     uint32_t k = lv_event_get_key(e);
     if (k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT || k == LV_KEY_ENTER) sound_click();
 }
+static int kb_tapped, kb_typed;                    /* a key was touched (its click is made); a character came in */
+static void kb_press(lv_event_t *e) {               /* the stylus: a click for every key, the one selected already too */
+    lv_indev_t *in = lv_event_get_indev(e);
+    if (!in || lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) return;
+    if (lv_buttonmatrix_get_selected_button(lv_event_get_target(e)) == LV_BUTTONMATRIX_BUTTON_NONE) return;
+    sound_click(); kb_tapped = 1;
+}
+static void kb_insert(lv_event_t *e) { (void)e; kb_typed = 1; }
+static void kb_unshift(void) {                      /* capitals are for one character: then small letters again */
+    if (lv_keyboard_get_mode(kb_obj) != LV_KEYBOARD_MODE_TEXT_UPPER) return;
+    uint32_t sel = lv_buttonmatrix_get_selected_button(kb_obj);
+    lv_keyboard_set_mode(kb_obj, LV_KEYBOARD_MODE_TEXT_LOWER);
+    if (sel != LV_BUTTONMATRIX_BUTTON_NONE) lv_buttonmatrix_set_selected_button(kb_obj, sel);   /* (the selection stays where it was) */
+}
 static void kb_screen(lv_obj_t *scr) {
+    kb_tapped = kb_typed = 0;
     lv_obj_t *t = lv_label_create(scr);
     lv_label_set_text(t, kb_title); lv_obj_align(t, LV_ALIGN_TOP_LEFT, 32, 20);
     lv_obj_t *ta = kb_ta = lv_textarea_create(scr);
@@ -352,7 +367,8 @@ static void kb_screen(lv_obj_t *scr) {
     lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUS_KEY); lv_obj_set_style_border_width(kb, 0, LV_STATE_FOCUS_KEY);   /* (no focus line: it is all there is) */
     lv_obj_set_style_outline_width(kb, 0, LV_STATE_FOCUSED); lv_obj_set_style_border_width(kb, 0, 0);
     lv_obj_add_flag(kb, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS); lv_obj_add_event_cb(kb, kb_draw, LV_EVENT_DRAW_TASK_ADDED, NULL);
-    lv_obj_add_event_cb(kb, kb_key, LV_EVENT_KEY, NULL);
+    lv_obj_add_event_cb(kb, kb_key, LV_EVENT_KEY, NULL); lv_obj_add_event_cb(kb, kb_press, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(ta, kb_insert, LV_EVENT_INSERT, NULL);
     lv_group_focus_obj(kb);
     /* the text's cursor: a thin line, blinking, where the next letter goes. (The text box is not what the buttons move
        in, the keyboard is: it is given the state its cursor shows in, and the cursor its look, by hand) */
@@ -1096,15 +1112,18 @@ void ui_step(void) {
         static uint32_t kb_sel; static int on_kb;
         int here = stack[depth] == kb_screen && kb_obj;
         uint32_t sel = here ? lv_buttonmatrix_get_selected_button(kb_obj) : LV_BUTTONMATRIX_BUTTON_NONE;
-        if (here && on_kb && sel != kb_sel && sel != LV_BUTTONMATRIX_BUTTON_NONE) sound_click();   /* (not on arriving) */
-        kb_sel = sel; on_kb = here;
+        if (here && on_kb && !kb_tapped && sel != kb_sel && sel != LV_BUTTONMATRIX_BUTTON_NONE) sound_click();   /* (not on arriving) */
+        kb_sel = sel; on_kb = here; kb_tapped = 0;
     }
     if (stack[depth] == erasing_screen || (stack[depth] == st_app_screen && st_working)) pressed &= ~WUP_B;   /* (no way back while it erases) */
     if (stack[depth] == update_screen) {
         if (upd_state == UPD_INSTALLING || upd_state == UPD_CHECKING || upd_state == UPD_DONE) pressed &= ~WUP_B;
         if (upd_state == UPD_AVAILABLE && (pressed & WUP_A)) { pressed &= ~WUP_A; sound_click(); defer(upd_go); }
     }
-    if (stack[depth] == kb_screen && kb_obj) kb_buttons(pressed, &pressed);   /* the keyboard: B, Y, X, -, +, L and R type */
+    if (stack[depth] == kb_screen && kb_obj) {
+        kb_buttons(pressed, &pressed);              /* the keyboard: B, Y, X, -, +, L and R type */
+        if (kb_typed) { kb_typed = 0; kb_unshift(); }
+    }
     if (pressed & WUP_B) {
         if (stack[depth] == netloader_screen) { wuplink_close(); nl_title = 0; }
         if (stack[depth] == streamer_screen) str_close();

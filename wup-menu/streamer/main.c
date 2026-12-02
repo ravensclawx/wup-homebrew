@@ -1,5 +1,5 @@
 /* The Streamer: a computer's picture, sound and controls on the GamePad. The other side is libwupstream
- * (github.com/ravensclawx/wup-stream): a program there draws, the library encodes it for the pad's hardware H.264
+ * (../../libwupstream): a program there draws, the library encodes it for the pad's hardware H.264
  * decoder and sends it here. The Homebrew Menu carries this (tools/mkstreamer.py) and starts it from its Streamer screen.
  *
  * Protocol (UDP, little endian). The pad listens on port 50000.

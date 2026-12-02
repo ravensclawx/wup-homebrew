@@ -790,7 +790,7 @@ static void streamer_step(void) {
     if (!str_title) return;
 #ifdef MENU_PREVIEW
     strcpy(M.ip, "192.168.4.104");
-    str_show(3, 1, "Ready to Connect", "Open a WUP Stream app on your computer."); return;
+    str_show(3, 1, "Ready to Connect", "Open a Stream app on your computer."); return;
 #endif
     if (!M.ip[0]) {
         if (str_sock >= 0) { close(str_sock); str_sock = -1; }
@@ -805,7 +805,7 @@ static void streamer_step(void) {
         setsockopt(str_sock, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
         if (bind(str_sock, (struct sockaddr *)&me, sizeof me)) { close(str_sock); str_sock = -1; return; }
         beacon = 0;
-        str_show(3, 1, "Ready to Connect", "Open a WUP Stream app on your computer.");
+        str_show(3, 1, "Ready to Connect", "Open a Stream app on your computer.");
     }
     if (!beacon || lv_tick_elaps(beacon) >= 1000) {
         struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(50001), .sin_addr.s_addr = 0xffffffffu };

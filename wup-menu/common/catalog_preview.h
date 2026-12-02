@@ -5,7 +5,6 @@ static const struct { const char *name, *title, *category, *description; uint32_
     { "app_store", "App Store", "system", "Get apps for your GamePad", 322 },
     { "software_update", "Software Update", "system", "Keep the Homebrew Menu up to date", 320 },
     { "homebrew_menu", "Homebrew Menu", "system", "The Homebrew Menu", 264 },
-    { "wup_stream", "WUP Stream", "tool", "Play from a computer on your network", 103 },
 };
 static void preview_wait(int ms) { for (int t = 0; t < ms; t += 10) { if (catalog_idle) catalog_idle(); wup_sleep(10); } }
 static int preview_load(void) {

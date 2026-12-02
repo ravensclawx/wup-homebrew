@@ -31,7 +31,7 @@ static void line(int x0, int y0, int x1, int y1, int r, uint32_t c) {      /* (a
 int main(int argc, char **argv) {
     printf("looking for a GamePad...\n");
     wupstream *pad = wupstream_open(argc > 1 ? argv[1] : NULL, 30000, "Sketch");
-    if (!pad) { printf("none found: is WUP Stream open on the GamePad, on the same network?\n"); return 1; }
+    if (!pad) { printf("none found: is the GamePad on its Stream screen, on the same network?\n"); return 1; }
     printf("connected: draw on the GamePad; HOME ends it\n");
     for (int i = 0; i < WUPSTREAM_W * WUPSTREAM_H; i++) page[i] = PAPER;
     int colour = 0, size = 6, lastx = -1, lasty = -1, rumble = 0;

@@ -129,7 +129,7 @@ int wup_camera_open(void);                           /* 0, or < 0; its frame buf
 int wup_camera_draw(int x, int y, int mirror);       /* the newest picture into the screen (gfx_fb) at x, y; mirror: left
                                                         and right swapped. 1: a new one, 0: none new, < 0: off or outside */
 void wup_camera_close(void);
-/* the camera through the hardware H.264 encoder, while video is open (WUP Stream's camera): about 59 frames a second
+/* the camera through the hardware H.264 encoder, while video is open (Stream's camera): about 59 frames a second
    of bare slice data, the first after every start a keyframe, every later one needing all before it (a receiver that
    loses one asks for wup_camera_encode_restart). Frames come ~0.2 s after opening */
 int wup_camera_encode_open(void);

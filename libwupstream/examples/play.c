@@ -1,7 +1,7 @@
 /* play: a video file on the GamePad, picture and sound (ffmpeg must be installed: it reads any file it knows).
  *   build/play movie.mp4 [pad IP]
  * The picture is fitted to the pad's 854 x 480 (black bars where the shapes differ) at the pad's own 59.94 frames a
- * second, the sound at 48 kHz stereo. A: pause and go on. HOME: stop. WUP Stream must be open on the GamePad.
+ * second, the sound at 48 kHz stereo. A: pause and go on. HOME: stop. The GamePad must be on its Stream screen.
  * ffmpeg writes the picture to one pipe and the sound to another; each picture takes the sound that plays with it
  * (800.8 samples: 801 and 800 in turn, near enough). (macOS and Linux) */
 #include <fcntl.h>

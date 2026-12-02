@@ -3,10 +3,10 @@
 **Connect your GamePad to your computer.** A program made with libwupstream uses a Wii U GamePad running
 [wup-homebrew](..) as its wireless screen and controller: the program draws and plays sound, and the GamePad shows it,
 plays it, and sends back everything it senses. The GamePad's side is **Stream** in the Homebrew Menu
-([wup-menu/streamer](../wup-menu/streamer)); no app to install.
+([menu/stream](../menu/stream)); no app to install.
 
-[Cemu](https://github.com/ravensclawx/wup-cemu), [melonDS](https://github.com/ravensclawx/wup-melonds) and
-[Azahar](https://github.com/ravensclawx/wup-azahar) for wup-homebrew use it.
+[Cemu](https://github.com/ravensclawx/cemu-gamepad), [melonDS](https://github.com/ravensclawx/melonds-gamepad) and
+[Azahar](https://github.com/ravensclawx/azahar-gamepad) for wup-homebrew use it.
 
 ## Try it
 

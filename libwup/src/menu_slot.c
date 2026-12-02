@@ -5,7 +5,7 @@
 #include "wup_system.h"
 #include "armcpu.h"
 typedef uint32_t u32; typedef uint8_t u8;
-/* the slots (wup-menu tools/mkflash.py): the menu's at 0x10000 and the kernel's at 0xB2000 (the early hook checks
+/* the slots (menu tools/mkflash.py): the menu's at 0x10000 and the kernel's at 0xB2000 (the early hook checks
    both) */
 #define MENU_HDR_ 0x00010000u                     /* (the menu: 636 KB, to the settings) */
 #define MENU_END_ 0x000b0000u

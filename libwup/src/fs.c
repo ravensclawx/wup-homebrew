@@ -16,7 +16,7 @@
 typedef uint32_t u32; typedef uint8_t u8;
 #include "wupk.h"                                  /* (the flash: the kernel's) */
 
-static struct { u32 lo, hi; } ext[1];              /* where the filesystem is: place() (tools: wup-menu/tools/fsimage.c) */
+static struct { u32 lo, hi; } ext[1];              /* where the filesystem is: place() (tools: menu/tools/fsimage.c) */
 #define NEXT (int)(sizeof ext / sizeof ext[0])
 static u32 block_addr(lfs_block_t b) {
     for (int i = 0; i < NEXT; i++) { u32 n = (ext[i].hi - ext[i].lo) >> 12; if (b < n) return ext[i].lo + (b << 12); b -= n; }

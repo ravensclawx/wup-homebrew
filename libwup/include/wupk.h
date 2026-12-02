@@ -1,7 +1,7 @@
 /* The wup-homebrew kernel's services, for libwup and the menu.
  *
  * The kernel (wup-homebrew/kernel) runs the pad: it is started by the early hook before any of Nintendo's firmware
- * runs (wup-menu/boot/early.c), and the menu and every app get the whole pad. libwup reaches the kernel through this
+ * runs (menu/boot/early.c), and the menu and every app get the whole pad. libwup reaches the kernel through this
  * table, whose address is at WUPK_PTR; the table grows only at its end, and `version` says how far it goes. */
 #pragma once
 #include <stdint.h>

@@ -267,7 +267,7 @@ static void hw_reset(void) {
     if (light_set) { hw_backlight(wup_backlight_level()); light_set = 0; }
 }
 /* touch: up to 10 samples in the report (+36, 4 bytes each: x, y with bit 15 = valid, 12-bit values);
-   raw x 107..3980 left to right, y 3895..155 top to bottom (measured on the pad, wup-menu: menu/main.c) */
+   raw x 107..3980 left to right, y 3895..155 top to bottom (measured on the pad, menu: menu/main.c) */
 int wup_touch(int *x, int *y) {
     int n = 0, sx = 0, sy = 0;
     for (int i = 0; i < 10; i++) {

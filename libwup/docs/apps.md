@@ -74,6 +74,6 @@ like any app, on the pad or in the emulator:
 
 ```
 python3 tools/wupbuild.py tests/sockets
-python3 ../wup-menu/tools/mkflash.py ../wup-firmware/flash.bin build/wup.bin /apps/sockets_test/sockets_test.wup=build/apps/sockets_test.wup
-../wup-emu/wup-emu --flash build/wup.bin --hold a 0 3000   # (wup-menu's mkflash puts wup-homebrew and the app in a copy of your dump)
+python3 ../menu/tools/mkflash.py ../wup-firmware/flash.bin build/wup.bin /apps/sockets_test/sockets_test.wup=build/apps/sockets_test.wup
+../emulator/wup-emu --flash build/wup.bin --hold a 0 3000   # (menu's mkflash puts wup-homebrew and the app in a copy of your dump)
 ```

@@ -2,7 +2,7 @@
 
 The SDK for **Wii U GamePad** (WUP-010) homebrew: the runtime every app is built on, an app format (`.wup`) and
 the tools that build, send and debug apps. Apps run on the [wup-homebrew kernel](../kernel), started from the
-Homebrew Menu ([wup-menu](../wup-menu)), each with one flat block of about 1.8 MB.
+Homebrew Menu ([menu](../menu)), each with one flat block of about 1.8 MB.
 
 Apps are plain C against familiar APIs, on standard, maintained open-source libraries:
 
@@ -61,8 +61,8 @@ An app in its own folder builds the same way, its `.wup` going to `build/apps` w
 - No Nintendo code or firmware is included.
 - Third-party code is fetched, not kept in git, each under its own licence (`tools/deps.py`). Included with
   their licences: the Inter fonts (SIL OFL 1.1) and Hello World's icon (Twemoji, CC-BY 4.0).
-- Related: [kernel](../kernel), [wup-menu](../wup-menu) (the early hook and the Homebrew Menu),
-  [wup-emu](../wup-emu) (the GamePad emulator).
+- Related: [kernel](../kernel), [menu](../menu) (the early hook and the Homebrew Menu),
+  [wup-emu](../emulator) (the GamePad emulator).
 
 ## Licence
 

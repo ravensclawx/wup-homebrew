@@ -1,5 +1,5 @@
 /* The wup-homebrew kernel: the pad's own drivers and tasks under the Homebrew Menu and its apps, started by the early
- * hook before any of Nintendo's firmware runs (wup-menu/boot/early.c). Its services for apps: kapi.c (libwup's wupk.h). */
+ * hook before any of Nintendo's firmware runs (menu/boot/early.c). Its services for apps: kapi.c (libwup's wupk.h). */
 #pragma once
 #include "types.h"
 #include "ram.h"

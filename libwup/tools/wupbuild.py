@@ -17,7 +17,7 @@ float or double: picolibc's printf family). Shared libraries (include/dlfcn.h): 
 <name>.so, ARM, for an app built with dl; its imports listed in libwup/build/apps/<name>/imports.txt), dl (yes: the app
 loads libraries: dlopen, and a table of what it exports to them), dl_exports (more symbols for its libraries: names, or
 @files of them, e.g. a library's imports.txt), libraries (folders of its libraries, built first: each is kept as
-libwup/build/apps/<name>/<name>.so). files (for its package, wup-menu/tools/mkrepo.py: data beside the app, or
+libwup/build/apps/<name>/<name>.so). files (for its package, menu/tools/mkrepo.py: data beside the app, or
 /path/on/the/pad=file).
 SRC: .c files or directories (all their .c files). The app defines WUP_APP("Title") and main().
 An app is one image linked at WUP_APP_BASE (0x80000, include/wup_ram.h): code, constants and data, then its .bss;

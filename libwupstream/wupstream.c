@@ -1,4 +1,4 @@
-/* libwupstream: the PC side of wupstream's stream (protocol: ../wup-menu/streamer/main.c). Video is x264 with the GamePad patch
+/* libwupstream: the PC side of wupstream's stream (protocol: menu/stream/main.c in wup-homebrew). Video is x264 with the GamePad patch
  * (x264-drh-mode.patch: no slice headers, no planar prediction), set up as Sunshine for the GamePad did it, which
  * played on the real pad; each frame's slice data, without start code, NAL header and emulation prevention bytes,
  * goes in UDP packets straight into the pad's decoder ring. */

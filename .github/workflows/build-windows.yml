@@ -30,7 +30,7 @@ jobs:
           cd libwup
           python tools/wupbuild.py examples/hello;    if ($LASTEXITCODE) { exit 1 }
           foreach ($t in 'sdk', 'lvgl', 'kernel', 'pthread', 'sockets') { python tools/wupbuild.py tests/$t; if ($LASTEXITCODE) { exit 1 } }
-          cd ../wup-menu;   python ../libwup/tools/wupbuild.py menu; if ($LASTEXITCODE) { exit 1 }
+          cd ../menu;   python ../libwup/tools/wupbuild.py app; if ($LASTEXITCODE) { exit 1 }
           cd ..; Get-ChildItem */build/apps/*.wup | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4

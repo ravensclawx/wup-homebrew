@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in GamePad for testing libwupstream without one: announces itself to this computer, answers as wup-menu/streamer/main.c does
+"""A stand-in GamePad for testing libwupstream without one: announces itself to this computer, answers as menu/stream/main.c does
 (protocol 3), and says what came. tools/standin.py [seconds] [--lose N: ignore the first N infrared requests]"""
 import socket, struct, sys, time
 secs = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][0] != '-' else 10

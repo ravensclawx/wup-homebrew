@@ -595,6 +595,11 @@ int wifi_state;                                            /* WIFI_OFF, _JOINING
 char wifi_ssid[33];
 static int linked, keyed, secured, ptt_due;
 static u32 join_t0;
+static u32 assoc_t;                                        /* when this join first saw the pad associated (wifi_tick: never
+                                                              keyed 8 s after it: the password). Cleared whenever a join
+                                                              starts or ends: left over from an earlier connection, it made
+                                                              the next join "wrong password" 0.4 s after associating, and the
+                                                              pad left a network it had just joined (#43, 2026-12-01) */
 
 u32 wifi_events[128];
 static void link_event(u32 type, u32 status, u32 flags) {
@@ -603,19 +608,28 @@ static void link_event(u32 type, u32 status, u32 flags) {
     if (wifi_state == WIFI_JOINING && type != 26 && type != 82) klog("wifi: event %u status %u flags %x\n", type, status, flags);
     if (type == 16) {                                      /* LINK */
         linked = flags & 1;
-        if (!linked && wifi_state == WIFI_CONNECTED) { wifi_state = WIFI_JOINING; join_t0 = ticks_ms; net_link(0); klog("wifi: link down\n"); }
+        if (!linked && wifi_state == WIFI_CONNECTED) { wifi_state = WIFI_JOINING; join_t0 = ticks_ms; assoc_t = 0; net_link(0); klog("wifi: link down\n"); }
     } else if (type == 46 && status == 6) keyed = 1;       /* PSK_SUP: keyed */
     else if (type == 46 && status != 6 && status != 0 && status != 2 && status != 3 && status != 4 && status != 5)
         klog("wifi: supplicant status %u\n", status);
     else if ((type == 6 || type == 12) && wifi_state == WIFI_CONNECTED) {   /* DEAUTH_IND, DISASSOC_IND */
-        wifi_state = WIFI_JOINING; join_t0 = ticks_ms; linked = keyed = 0; net_link(0); klog("wifi: disconnected\n");
+        wifi_state = WIFI_JOINING; join_t0 = ticks_ms; assoc_t = 0; linked = keyed = 0; net_link(0); klog("wifi: disconnected\n");
     }
     if (wifi_state == WIFI_JOINING && linked && (keyed || !secured)) {
-        wifi_state = WIFI_CONNECTED;
+        wifi_state = WIFI_CONNECTED; assoc_t = 0;
         klog("wifi: connected to %s\n", wifi_ssid);
         net_link(1);
         ptt_due = 1;                                       /* (the radio command: from wifi_tick, not from in here) */
     }
+}
+
+/* a setting the join needs, sent again while the radio is still busy (with the scan or the join before: each try may
+   time out after 1 s). Ignored, a join went ahead with half of its security set and its key exchange failed */
+static int set_hard(u32 cmd, u32 v) {
+    int e = -1;
+    for (int i = 0; i < 4 && e; i++) { e = wifi_ioctl(cmd, &v, 4, 1); if (e) delay_ms(200); }
+    if (e) klog("wifi: setting %u refused (%d)\n", cmd, e);
+    return e;
 }
 
 /* join ssid: pmk = the WPA2 key (wpa_pmk: the menu keeps it), NULL for an open network */
@@ -632,20 +646,26 @@ int wifi_join(const char *ssid, const u8 *pmk) {
         klog("wifi: already connected to %s\n", ssid);
         return 0;
     }
-    if (pmk) memcpy(last_pmk, pmk, 32);
-    strcpy(wifi_ssid, ssid);
-    secured = pmk != NULL; linked = keyed = 0;
-    u32 v = 0;
-    wifi_ioctl(22, &v, 4, 1);                              /* SET_AUTH: open system */
-    v = secured ? 4 : 0; wifi_ioctl(134, &v, 4, 1);        /* SET_WSEC: AES */
-    v = secured ? 0x80 : 0; wifi_ioctl(165, &v, 4, 1);     /* SET_WPA_AUTH: WPA2-PSK */
-    var32("sup_wpa", secured ? 1 : 0);
+    /* (what it joins is written down only once the join has really started, below: a join that failed before it, a
+       key the radio did not take, left the name and the key of a network it was not on, and the next join of that
+       network was then skipped as "already connected", 2026-12-01) */
+    wifi_ssid[0] = 0;
+    secured = pmk != NULL; linked = keyed = 0; assoc_t = 0;
+    if (set_hard(22, 0) ||                                 /* SET_AUTH: open system */
+        set_hard(134, secured ? 4 : 0) ||                  /* SET_WSEC: AES */
+        set_hard(165, secured ? 0x80 : 0)) {               /* SET_WPA_AUTH: WPA2-PSK */
+        wifi_state = WIFI_FAILED; return -5;
+    }
+    { int e = -1; for (int i = 0; i < 4 && e; i++) { e = var32("sup_wpa", secured ? 1 : 0); if (e) delay_ms(200); }   /* (as set_hard) */
+      if (e) { klog("wifi: sup_wpa refused (%d)\n", e); wifi_state = WIFI_FAILED; return -5; } }
     if (secured) {
         static u8 k[68];
         memset(k, 0, sizeof k);
         memcpy(k + 4, pmk, 32);
         k[0] = 32;                                         /* length 32, flags 0: a key, not a passphrase */
-        if (wifi_ioctl(268, k, sizeof k, 1)) { klog("wifi: the key was refused\n"); return -3; }
+        int e = wifi_ioctl(268, k, sizeof k, 1);
+        if (e) e = wifi_ioctl(268, k, sizeof k, 1);    /* (once more: a radio busy a moment after a join let it time out) */
+        if (e) { wifi_state = WIFI_FAILED; klog("wifi: the key was refused\n"); return -3; }
     }
     static u8 ss[36];
     memset(ss, 0, sizeof ss);
@@ -653,6 +673,8 @@ int wifi_join(const char *ssid, const u8 *pmk) {
     wifi_state = WIFI_JOINING; join_t0 = ticks_ms;
     int e = wifi_ioctl(26, ss, sizeof ss, 1);              /* SET_SSID: join */
     if (e) { wifi_state = WIFI_FAILED; klog("wifi: join refused (%d)\n", e); return -4; }
+    strcpy(wifi_ssid, ssid);
+    if (pmk) memcpy(last_pmk, pmk, 32);
     klog("wifi: joining %s\n", ssid);
     return 0;
 }
@@ -670,7 +692,7 @@ static int associated(void) {                              /* (the CFW's test: a
 }
 
 void wifi_tick(void) {
-    static u32 last, assoc_t;
+    static u32 last;
     if (ptt_due && wifi_state == WIFI_CONNECTED) {         /* the stock driver's "pendingtx_timer", on at connect (LVC
                                                               0x1b128, 0x1b1d8): Nintendo's radio firmware sends what it
                                                               holds on a timer; without it the send credit could stay 0 */
@@ -709,6 +731,6 @@ void wifi_leave(void) {
     if (!up) return;
     u32 z = 0;
     wifi_ioctl(52, &z, 4, 1);
-    wifi_state = WIFI_OFF; wifi_ssid[0] = 0;
+    wifi_state = WIFI_OFF; wifi_ssid[0] = 0; assoc_t = 0;
     net_link(0);
 }

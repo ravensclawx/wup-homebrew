@@ -128,6 +128,16 @@ void menu_forget(void) {
 }
 /* the saved network, in steps from the main loop (the menu stays usable meanwhile) */
 static uint32_t aj_ticks; static wifi_net aj_net;
+/* after an app: the radio is still on the network (the kernel keeps it), so the menu takes its own address back at once,
+   as the app took it over from the menu (the hand-off block); the router is asked again beside that, for the lease. 0: no
+   connection to take back (joined again, as at power-on) */
+static int net_resume(void) {
+    if (net_started || !radio_ready || !wifi_associated(&aj_net) || wup_net_init()) return 0;
+    net_started = 1;
+    wup_net_dhcp();
+    ip_text();
+    return 1;
+}
 static void autojoin_step(void) {
     switch (aj_state) {
     case 1:
@@ -270,6 +280,7 @@ int main(void) {
     sys_power(&M.power);
     wup_lvgl_init();
     wifi_wait = menu_wait;                             /* (bringing the radio up and scanning take seconds) */
+    if (resumed && aj_state == 1 && net_resume()) aj_state = 0;   /* (before the first screen: it shows the connection) */
     ui_start(resumed ? (int)pb->menu_sel : 0, resumed ? pb->flags : 0);
     if (!resumed) sound_chime();                       /* the pad has just started: the chime (not after an app) */
     if (fs_was_moved())                                /* (2.2.0 and older could keep apps in the copy of the language data the

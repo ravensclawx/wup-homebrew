@@ -69,6 +69,15 @@ void menu_poll(void) {
 void menu_wait(int ms) {
     for (int t = 0; t < ms && !leaving; t += 10) { wup_lvgl_run(10); menu_poll(); }
 }
+int menu_europe(void) {
+    static int region = -2;                            /* (read once) */
+    if (region == -2) region = sys_region();
+    return region == 2;
+}
+const char *menu_country(void) {
+    int eu = M.cfg.wifi_region == 1 || (M.cfg.wifi_region == 0 && menu_europe());
+    return eu ? WIFI_COUNTRY_EU : WIFI_COUNTRY;
+}
 int menu_radio(void) {
     if (radio_ready) return 0;
     int b = wifi_bringup();
@@ -101,7 +110,7 @@ const char *menu_connect(const wifi_net *n, const char *pass) {
         M.cfg.wifi_saved = 1; M.cfg.secured = (uint8_t)n->secured; M.cfg.ssid_len = n->ssid_len;
         memcpy(M.cfg.ssid, n->ssid, 33);
         memcpy(M.cfg.pmk, pmk, 32); if (!n->secured) memset(M.cfg.pmk, 0, 32);
-        memcpy(M.cfg.country, M.cfg.wifi_eu ? WIFI_COUNTRY_EU : WIFI_COUNTRY, 3);
+        memcpy(M.cfg.country, menu_country(), 3);
         menu_save();
     }
     memset(pmk, 0, sizeof pmk);
@@ -236,7 +245,7 @@ int main(void) {
     }
     if (M.cfg.brightness < 1 || M.cfg.brightness > 10) M.cfg.brightness = M.cfg.brightness ? 7 : 1;   /* (10..100 %: never dark) */
     hw_backlight(M.cfg.brightness * 10);
-    wifi_country(M.cfg.wifi_eu ? WIFI_COUNTRY_EU : WIFI_COUNTRY);   /* (before the radio starts) */
+    wifi_country(menu_country());                      /* (before the radio starts) */
     if (have && M.cfg.wifi_saved) aj_state = 1;
     share_load();
     clock_load();

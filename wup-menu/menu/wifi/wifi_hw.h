@@ -1,7 +1,7 @@
 /* wifi_hw: the GamePad's radio, through the kernel (see wifi_hw.c) */
 #pragma once
 /* The radio's country: it decides the 5 GHz channels scanned and joined. "US" (the default) has 36-165; "DE" (all of
-   1.x; Network > Region > Europe) stops at 140 (issues #4, #20, #1, #43) */
+   1.x; a European GamePad, or Network > Region > Europe) stops at 140 (issues #4, #20, #1, #43) */
 #define WIFI_COUNTRY "US"
 #define WIFI_COUNTRY_EU "DE"
 #include <stdint.h>

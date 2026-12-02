@@ -589,18 +589,30 @@ static void settings_screen(lv_obj_t *scr) {
     row(l, WUP_SYMBOL_SUN, "Brightness", b, on_bright, NULL);
     row(l, LV_SYMBOL_SETTINGS, "System", "", on_open, system_screen);
 }
+static const char *const region_names[3] = { "Automatic", "Europe", "United States" };   /* (M.cfg.wifi_region) */
 static void on_region(lv_event_t *e) {
-    (void)e;
-    M.cfg.wifi_eu = !M.cfg.wifi_eu; menu_save();
-    int r = wifi_country(M.cfg.wifi_eu ? WIFI_COUNTRY_EU : WIFI_COUNTRY);
-    show();
-    if (r > 0) wup_alert("Region Changed", "Turn the GamePad off and on again to use it.", "OK", NULL, NULL, 0);
+    const char *was = menu_country();
+    M.cfg.wifi_region = (unsigned char)(intptr_t)lv_event_get_user_data(e) & 3; menu_save();
+    const char *now = menu_country();
+    int up = wifi_country(now) > 0;
+    pop();
+    if (up && strcmp(was, now)) wup_alert("Region Changed", "Turn the GamePad off and on again to use it.", "OK", NULL, NULL, 0);
+}
+static void region_screen(lv_obj_t *scr) {
+    static const unsigned char order[3] = { 0, 2, 1 };
+    lv_obj_t *l = page(scr, "Region", "B Back    A Select");
+    for (int i = 0; i < 3; i++) {
+        int r = order[i];
+        row(l, r == M.cfg.wifi_region ? LV_SYMBOL_OK : LV_SYMBOL_DUMMY, region_names[r], r ? NULL : region_names[menu_europe() ? 1 : 2], on_region, (void *)(intptr_t)r);
+        if (r == M.cfg.wifi_region) focus_at[depth] = i;
+    }
+    note(l, "Automatic uses the region the GamePad was made for. Choose another if you use it elsewhere.");
 }
 static void network_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Network", "B Back    A Select");
     row(l, LV_SYMBOL_WIFI, "Wi-Fi", net_label(), on_wifi, NULL);
     note(l, "The network the GamePad joins for file sharing, the Netloader and apps.");
-    row(l, WUP_SYMBOL_GLOBE, "Region", M.cfg.wifi_eu ? "Europe" : "United States", on_region, NULL);
+    row(l, WUP_SYMBOL_GLOBE, "Region", region_names[M.cfg.wifi_region % 3], on_open, region_screen);
     note(l, "Where you use the GamePad. It sets the Wi-Fi channels.");
     row(l, LV_SYMBOL_DIRECTORY, "File Sharing", M.cfg.share_off ? "Off" : "On", on_open, file_sharing_screen);
     note(l, "Copy apps and files between a computer and the GamePad.");

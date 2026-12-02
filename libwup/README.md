@@ -12,7 +12,7 @@ Apps are plain C against familiar APIs, on standard, maintained open-source libr
 | GUI | `<lvgl.h>` | [LVGL](https://lvgl.io) 9 |
 | Threads | `<pthread.h>`, `<semaphore.h>` | the wup-homebrew kernel's tasks and semaphores |
 | Network | `<sys/socket.h>`, `<netdb.h>`, `<poll.h>` | [lwIP](https://savannah.nongnu.org/projects/lwip/)'s sockets |
-| The pad | `wup.h`: screen (double buffered), buttons, sticks, touch, 48 kHz audio, rumble, brightness, microphone, camera, NFC (amiibo and other NFC-A tags) | the kernel's drivers (`include/wupk.h`) |
+| The pad | `wup.h`: screen (double buffered), buttons, sticks, touch, 48 kHz audio, rumble, brightness, microphone, camera, NFC (amiibo and other NFC-A tags), IR (TV remote codes sent and learned, IrDA), the sensor bar | the kernel's drivers (`include/wupk.h`) |
 | The menu's look | `wup_kit.h` (`kit = yes`): bars, rows, alerts, the on-screen keyboard (`kit_ask_text`) | LVGL |
 
 Only the hardware glue is written here (the drivers are the kernel's) and the host tools.

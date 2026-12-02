@@ -165,6 +165,23 @@ int wup_nfc_t2_pages(void);                          /* the tag's pages from GET
 int wup_nfc_t2_read(int page, int count, void *out); /* count pages from page into out (count * 4 bytes): 0, or < 0 */
 int wup_nfc_t2_write(int page, const void *data4);   /* one page: 0, or < 0 (-5: the tag said no) */
 
+/* IR (kernel 2.5 and later; -1 before): the IR port on the top edge, its light and its sensor. Off again when the app
+   ends. TV remote codes are on/off durations in microseconds, starting and ending with on (a burst of the carrier);
+   wup_ir_learn records them from a remote pointed at the top edge (within ~30 cm), wup_ir_send plays them back. The
+   sensor bar (the lights above the screen, for Wii Remotes) is hw_sensorbar in wup_hw.h. */
+int wup_ir_send(uint32_t carrier_hz, const uint32_t *us, int n);   /* 0, or < 0 (-2 IrDA is open, -3 too long: ~3 s) */
+int wup_ir_learn(uint32_t *us, int max, int ms);     /* waits up to ms for a remote's press: how many durations (odd),
+                                                        0 none came, < 0 an error. Send back at 38 kHz (most remotes) */
+int wup_ir_send_nec(uint16_t address, uint8_t command);           /* NEC (LG, many others); address > 0xFF: extended */
+int wup_ir_send_samsung(uint8_t address, uint8_t command);        /* Samsung TVs: power 0x07, 0x02 */
+int wup_ir_send_sony(int bits, uint16_t device, uint8_t command, uint8_t extended);   /* Sony SIRC: 12, 15 or 20 bits */
+int wup_ir_send_rc5(uint8_t address, uint8_t command, int toggle);   /* Philips RC-5 (flip toggle for each new press) */
+/* IrDA: bytes both ways with another IrDA device (another GamePad on wup-homebrew), up to ~1 m, one way at a time */
+int wup_irda_open(uint32_t bitrate);                 /* 9600, 19200, 38400, 57600, 115200 (others: the nearest): 0 */
+int wup_irda_write(const void *p, int n);            /* n, or < 0 */
+int wup_irda_read(void *p, int max, int ms);         /* waits up to ms: bytes received, or < 0 (not open) */
+void wup_irda_close(void);
+
 /* time */
 /* the date and time: known once the menu has had them from the network (each time it joins Wi-Fi); then time(),
    gettimeofday() and localtime() give them, in the time zone set in the menu. The pad keeps no time when it is off. */

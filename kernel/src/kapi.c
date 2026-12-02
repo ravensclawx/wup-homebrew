@@ -57,6 +57,10 @@ static void k_screen_show(const void *fb) { lcd_show((u32)fb); }
 static const void *k_screen_shown(void) { return (const void *)REG(0xf0009474u); }
 /* the rumble motor: a pin, 0xF0005114 (high: on), as the stock firmware's vibrate module drives it */
 void rumble(int on) { REG(0xf0005114u) = on ? 0xc300u : 0xc200u; }
+/* the sensor bar (the IR lights along the top, for Wii Remotes): GPIO 5, 0xF0005118, opened by LVC's mc_gamectrl
+   (0x22422) as an output ({0,2,0,3}: 0xC200, DRVGPIO's configure 0x9fde), its level bit 8 (0xa17c); switched by the
+   console's command (the command handler's code 0x26, 0x36d06, through 0x226a0) */
+void sensorbar(int on) { REG(0xf0005118u) = on ? 0xc300u : 0xc200u; }
 /* video: the decoder is polled every millisecond while it is open (its queue, faults, stalls), by a task of its own */
 static int video_lock = -1;
 static void video_task(void *unused) {
@@ -98,6 +102,9 @@ static const wupk_t table = {
     flash_erase64k,
     nfc_open, (int (*)(wupk_nfc_tag_t *))nfc_poll, nfc_transceive, nfc_release, nfc_close,
     k_home_led,
+    sensorbar,
+    (int (*)(uint32_t, const uint32_t *, int))ir_send, (int (*)(uint32_t *, int, int))ir_learn,
+    irda_open, (int (*)(const uint8_t *, int))irda_write, (int (*)(uint8_t *, int, int))irda_read, ir_close,
 };
 
 void kapi_init(void) {

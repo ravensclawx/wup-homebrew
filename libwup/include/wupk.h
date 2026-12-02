@@ -8,7 +8,7 @@
 
 #define WUPK_PTR     0x00000080u
 #define WUPK_MAGIC   0x4b505557u                 /* "WUPK" */
-#define WUPK_VERSION 7
+#define WUPK_VERSION 8
 
 /* a tag the NFC reader found (version 6): as the controller reports it (NCI RF_INTF_ACTIVATED_NTF) */
 typedef struct {
@@ -118,6 +118,17 @@ typedef struct wupk {
        this version the kernel sends multi-byte uic() commands with the power chip's pauses; before it, they put the
        chip out of step (no buttons) */
     void (*home_led)(int level);                 /* 0 off .. 255 */
+    /* version 8: the sensor bar (the IR lights along the top, for Wii Remotes) and the IR port on the top edge (its
+       light and sensor: TV remote codes out and learned in, IrDA both ways). All off again whenever an app ends. */
+    void (*sensorbar)(int on);
+    int (*ir_send)(uint32_t carrier_hz, const uint32_t *us, int n);   /* a remote code: on/off durations in us,
+                                                    starting with on: 0, or < 0 (-1 bad, -2 IrDA open, -3 too long) */
+    int (*ir_learn)(uint32_t *us, int max, int ms);   /* waits up to ms for a remote's press: its durations (an odd
+                                                    count, starting and ending with on), 0 none came, < 0 an error */
+    int (*irda_open)(uint32_t bitrate);          /* IrDA (2400..115200 and others): 0, or < 0 */
+    int (*irda_write)(const uint8_t *p, int n);  /* sent: n, or < 0 */
+    int (*irda_read)(uint8_t *p, int max, int ms);   /* waits up to ms for bytes: how many, or < 0 (not open) */
+    void (*ir_close)(void);                      /* IrDA closed, the port off */
 } wupk_t;
 
 #define WUPK (*(const wupk_t *const *)WUPK_PTR)

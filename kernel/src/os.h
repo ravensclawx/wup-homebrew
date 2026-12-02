@@ -136,6 +136,14 @@ int mic_open(void);
 int mic_read(short *out, int max);              /* 48 kHz mono samples since the last read */
 void mic_close(void);
 void rumble(int on);
+void sensorbar(int on);                                 /* the IR lights for Wii Remotes */
+/* ir.c: the IR port on the top edge (UART 2) */
+int ir_send(u32 carrier, const u32 *us, int n);          /* a remote code: on/off durations (us), 0 or < 0 */
+int ir_learn(u32 *us, int max, int ms);                 /* a remote's code: durations, 0 none in ms, < 0 */
+int irda_open(u32 bitrate);
+int irda_write(const u8 *p, int n);
+int irda_read(u8 *p, int max, int ms);
+void ir_close(void);                                    /* IrDA closed, the port off (an app ended) */
 void video_off(void);                                   /* video and the camera off (an app ended) */
 
 /* the scratch region: 1 MB nobody else uses (big transfers: the shell's update) */

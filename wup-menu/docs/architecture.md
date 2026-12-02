@@ -81,3 +81,14 @@ The kernel's and libwup's one map: [kernel/README.md](../../kernel/README.md#ram
 - **Developer Mode has no password.** Anything on your network can read and write the pad's memory and flash while
   it is on (that is how `tools/install.py` works). It is off on new installs; Settings > System > Developer Mode. File
   sharing without a password is open to your network too: set one in Settings > Network > File Sharing.
+
+## Lessons worth keeping
+
+
+- Port the stock firmware's sequences faithfully (the panel's start, the radio's start): guessed variants failed on
+  the pad where the stock order worked at once. Trace stock and ours side by side in wup-emu to find the difference.
+- Nintendo's standby keeps the radio powered with its pads isolated (DEVICE_CTL 0x08): clear that bit first, and send
+  no SDIO I/O reset (it wedges the radio until a power cycle).
+- A panel that loses power with a picture on it shows a ghost of it at the next start: power off through the panel.
+- picolibc must be built with `-fno-builtin` (else clang turns `__aeabi_memset` into a call to itself).
+- lwIP needs `SO_REUSE` for FTP's passive ports. Emulator runs: always cap the output; a crash loop logs for ever.

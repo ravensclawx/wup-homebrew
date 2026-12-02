@@ -75,7 +75,7 @@ pressing either one restarts the SoC in pairing mode or standalone TV-remote mod
 
 ## Custom firmware
 
-The menu and libwup ([architecture.md](architecture.md)) were developed in this emulator. Build a flash image with
+The menu and libwup ([architecture](../wup-menu/docs/architecture.md)) were developed in this emulator. Build a flash image with
 it and run it:
 
     python3 ../wup-menu/tools/mkflash.py ../wup-firmware/flash.bin build/cfw.bin   # (wup-menu: the Homebrew Menu)

@@ -8,8 +8,8 @@ in the pad's own firmware, the install tools, the menu, App Store and Software U
 
 - **Hold A at power-on** (or set Autoboot) for wup-homebrew. Without A the pad boots Nintendo's firmware exactly as
   before. The Power button turns it off.
-- The app list, Settings, Wi-Fi setup with an on-screen keyboard, battery, signal and a clock.
-- **App Store** and **Software Update** in the box: apps from the project's catalogue, newer kernels and menus, over HTTPS.
+- The app list, Settings, Wi-Fi setup with an on-screen keyboard, battery, signal and a clock. The TV button opens a TV remote.
+- **App Store** and **Software Update** built in: apps from the project's catalogue, newer kernels and menus, over HTTPS.
 - **Wi-Fi** on normal WPA2 networks (5 GHz), also ones that hide their name (Other…). **File sharing** over FTP for the pad's flash filesystem (8 MB).
   **Netloader**: send an app from a computer and run it.
 
@@ -32,7 +32,7 @@ After that, Software Update keeps it current. Read the safety notes in [docs/arc
 | `boot/` | the early hook, patched into the start of Nintendo's firmware |
 | `menu/` | the Homebrew Menu |
 | `tools/` | the install: `mkflash.py` (what an install writes; emulator images), `install.py` (Wi-Fi), `flash/` (UART), `mkrepo.py` (the catalogue) |
-| `docs/` | [architecture](docs/architecture.md), [install](docs/install.md), [wiring](docs/wiring.md), [roadmap](docs/roadmap.md) |
+| `docs/` | [architecture](docs/architecture.md), [install](docs/install.md), [wiring](docs/wiring.md) |
 
 ## Build
 
@@ -56,9 +56,9 @@ The emulator is [wup-emu](../wup-emu); dumps of your own pad stay outside every 
 
 ## The catalogue
 
-App Store and Software Update read one catalogue in the format of the Homebrew App Store's libget
-(`repo.json`, `zips/<name>.zip`, `packages/<name>/icon.png`), at `CATALOG_URL` (`common/catalog.h`).
-`python3 tools/mkrepo.py` builds it from the apps, the kernel and the menu into `build/repo`; publish that folder over HTTPS
+Software Update reads the newest [release](https://github.com/ravensclawx/wup-homebrew/releases) (`common/release.h`).
+App Store reads a catalogue in the format of the Homebrew App Store's libget (`repo.json`, `zips/<name>.zip`, `packages/<name>/icon.png`), at `CATALOG_URL` (`common/catalog.h`).
+`python3 tools/mkrepo.py` builds it from the apps into `build/repo`; publish that folder over HTTPS
 (GitHub Pages, for example). `tools/repo_server.py` serves it from this computer with a test CA, for test builds.
 
 ## Licence

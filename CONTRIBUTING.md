@@ -15,8 +15,8 @@ cd wup-homebrew/libwup && python3 tools/wupbuild.py ../../your-app
 python3 tools/wuplink.py ../../your-app/build/apps/your_app.wup     # press Y in the Homebrew Menu first
 ```
 
-To get it into the App Store, host your own repository (`wup-menu/tools/mkrepo.py` makes one; people add it under
-Settings > App Store > Repositories) or open a pull request on
+To get it into the App Store, host your own repository (`wup-menu/tools/mkrepo.py` makes one; people add it with
+Y, Repositories, in the App Store) or open a pull request on
 [wup-homebrew-apps](https://github.com/ravensclawx/wup-homebrew-apps).
 
 ## Why one repository
@@ -37,6 +37,7 @@ known to work together.
 | What runs at power-on (the early hook) | `wup-menu/boot/` | `wup-menu/tools/mkflash.py` builds it | wup-emu only, then UART |
 | The Wii U installer | `wup-menu-installer/` | `python3 build.py` (Docker) | `test/test_fwpatch.py`, then wup-emu |
 | The emulator | `wup-emu/` | `make` | itself |
+| The website | `website/` | nothing to build | open `index.html`; published from the `gh-pages` branch: `git subtree push --prefix website origin gh-pages` |
 
 Needs: LLVM (`clang`, `ld.lld`), Python 3 with Pillow, meson and ninja. The emulator needs SDL2 and dumps of your
 own GamePad (`wup-firmware/` next to these folders; never committed).

@@ -4,6 +4,8 @@ Custom firmware for the **Wii U GamePad** (model WUP-010), side by side with Nin
 the GamePad starts **wup-homebrew**: our own kernel, the **Homebrew Menu** and its apps, with the whole pad to
 themselves. Don't, and it starts Nintendo's firmware exactly as it always has.
 
+**Website: [ravensclawx.github.io/wup-homebrew](https://ravensclawx.github.io/wup-homebrew/)**: installing, apps, PC games and help.
+
 <p align="center"><img src="wup-menu/docs/images/home.png" width="427" alt="The Homebrew Menu"> <img src="wup-menu/docs/images/settings.png" width="427" alt="Settings"></p>
 
 ## How it works
@@ -59,6 +61,7 @@ Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 | [`wup-menu`](wup-menu) | the early hook, the Homebrew Menu (with its App Store and Software Update), and the install tools (UART, Wi-Fi) |
 | [`wup-menu-installer`](wup-menu-installer) | the Homebrew Menu Installer: a Wii U app that installs through the GamePad's own firmware update |
 | [`wup-emu`](wup-emu) | the GamePad emulator, running the real boot ROM and flash of your own pad |
+| [`website`](website) | the website: plain HTML, published on GitHub Pages |
 
 Why it is one repository, which folder to change, and how to make an app in its own: [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -82,7 +85,7 @@ Write your own with [libwup](libwup): `kit = yes` in an app's `app.cfg` gives it
 
 ## Quick start
 
-Needs LLVM (`clang`, `ld.lld`), Python 3 with Pillow, meson and ninja. macOS: `brew install llvm lld meson ninja`.
+Needs LLVM (`clang`, `ld.lld`), Python 3 with Pillow, meson and ninja.
 
 ```
 make -C kernel                                              # the kernel -> kernel/build/kernel.bin

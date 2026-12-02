@@ -33,7 +33,7 @@ Only the hardware glue is written here (the drivers are the kernel's) and the ho
 
 ## Quick start
 
-Needs LLVM (`clang`, `ld.lld`), Python 3 with Pillow, meson and ninja. macOS: `brew install llvm lld meson ninja`.
+Needs LLVM (`clang`, `ld.lld`), Python 3 with Pillow, meson and ninja.
 
 ```
 python3 tools/wupbuild.py examples/hello             # -> build/apps/hello_world.wup (the first build makes the C library and LVGL)

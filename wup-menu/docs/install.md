@@ -4,8 +4,8 @@
 
 The **Homebrew Menu Installer** ([wup-menu-installer](../../wup-menu-installer)) installs through the GamePad's own
 firmware update: the console sends the pad its own firmware with our changes built in; the pad writes it to its other
-firmware bank and switches over only when it is complete. Remove puts the original firmware back. Today it installs
-version 1; the version 2 installer (which also upgrades a version 1 pad) comes with the release.
+firmware bank and switches over only when it is complete. Remove puts the original firmware back. A pad with
+version 1: remove it with the version 1 installer first.
 
 ## Over Wi-Fi (a pad running the Homebrew Menu)
 
@@ -33,7 +33,7 @@ custom firmware is installed, updates go over Wi-Fi (`tools/install.py`).
 | `wuptool/patches/` | earlier Wi-Fi patches (standard WPA2 OUI, PTK rotation, CRC fix). Not needed for the custom firmware |
 | `../wup-firmware/backups/` | where backups go (they contain your pairing key: never in a repository) |
 
-Needs: `pip3 install pyserial`, and `brew install lld llvm` for building the CFW.
+Needs: `pip3 install pyserial`, and LLVM for building the CFW.
 
 ## How it works
 
@@ -53,7 +53,7 @@ Needs: `pip3 install pyserial`, and `brew install lld llvm` for building the CFW
 it. Use a charged battery or the AC adapter. A power cut during a *write* is the main real risk;
 during a read it's harmless.
 
-1. **Wire it up** ([WIRING.md](WIRING.md)) and do the quick test: normal boot with pad 2 floating;
+1. **Wire it up** ([wiring](wiring.md)) and do the quick test: normal boot with pad 2 floating;
    `wuptool.py info` with pad 2 grounded.
 
 2. **Full backup.** UART-boot mode, then run:

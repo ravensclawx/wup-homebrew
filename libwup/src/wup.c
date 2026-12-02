@@ -34,7 +34,8 @@ static void cache_clean(const void *p, u32 n);
 /* fade in once the app's first frame is on screen (or after 0.3 s, whatever it shows) */
 static int fade_pending; static u32 fade_t0, fade_wait = 300000;
 void wup_screen_hold(void) { fade_wait = 3000000; }
-static int fade_instant;
+static int fade_instant, fade_own;
+void wup_screen_own(void) { fade_own = 1; fade_pending = 0; gfx_present_hook = 0; gfx_brightness(0); }
 void wup_screen_instant(void) { fade_instant = 1; }  /* (the menu: it appears at once, no fade-in) */
 static void fade_in_now(void) { if (fade_pending) { fade_pending = 0; if (fade_instant) gfx_brightness(256); else gfx_fade(0, 256); } }
 
@@ -80,7 +81,7 @@ static void app_main(void) {
     wup__kernel_exit();                                /* the app's threads joined, semaphores given back */
     hw_reset();                                        /* the motor and the microphone off, the menu's brightness */
     gfx_present_hook = 0;
-    if (!fade_pending) gfx_fade(256, 0);               /* fade out (unless it never faded in) */
+    if (!fade_pending && !fade_own) gfx_fade(256, 0);               /* fade out (unless it never faded in) */
     if (screen_on) gfx_end();
     if (lcd8_saved) {                                  /* the 8-bit screen: cleared, the RGB565 layer back for the next app */
         u8 *f = (u8 *)LCD(0x74); u32 n = LCD(0x70) * GFX_H;

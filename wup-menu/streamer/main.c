@@ -62,13 +62,14 @@ static int send_peer_ok(const void *d, u32 n) {           /* 0, or < 0: not take
    frame only a keyframe goes on (wup_video_need_key); the kernel watches it for stalls. The screen stays dark until
    the decoder has taken 3 frames (no stale picture shown), then lights up. */
 static u32 von, need_idr = 1, frames, shown, lit_at, lit_ms;
+static u32 level, leave_ms;                               /* the screen's brightness now, 0..256; when HOME was pressed */
 static u32 keys, lost, stalls, gap_max, poll_ms, full, t_start;   /* (counters, logged every 5 s) */
 static int frame_done(const u8 *data, u32 len, int idr, u32 now) {   /* 0, or < 0: dropped */
     if (!idr && (need_idr || wup_video_need_key())) { need_idr = 1; return -1; }
     if (!shown) { gfx_brightness(0); if (wup_video_open()) return -1; shown = 1; lit_at = 0; }
     if (wup_video_frame(data, len, idr)) { need_idr = 1; if (von) stalls++; von = 0; return -1; }
     von = 1; need_idr = 0; frames++; if (idr) keys++;
-    if (shown == 1 && ++lit_at == 3) { shown = 2; lit_ms = now; }
+    if (shown == 1 && ++lit_at == 3) { shown = 2; lit_ms = now; level = 0; }
     return 0;
 }
 static u32 waiting(void) { return von ? (u32)wup_video_waiting() : 0; }
@@ -117,8 +118,14 @@ static void video(const u8 *d16, u32 len, const u8 *h, u32 now) {      /* d16: t
     }
 }
 /* the screen lit once the decoder has had its first 3 frames a moment (its stalls: the kernel's) */
-static void watchdog(u32 now) {
-    if (shown == 2 && now - lit_ms > 50) { gfx_brightness(256); shown = 3; }
+static void watchdog(u32 now) {                           /* (the fades: libwup's, a step at a time, the stream going on) */
+    static u32 step_ms;
+    if (shown < 2 || now - step_ms < 8) return;
+    step_ms = now;
+    u32 to = leave_ms ? now - leave_ms < GFX_FADE_MS ? 256 - (now - leave_ms) * 256 / GFX_FADE_MS : 0
+                      : now - lit_ms < 50 ? 0 : now - lit_ms - 50 < GFX_FADE_MS ? (now - lit_ms - 50) * 256 / GFX_FADE_MS : 256;
+    if (leave_ms && to > level) to = level;               /* (not brighter than the fade in had come) */
+    if (to != level) gfx_brightness((int)(level = to));
 }
 /* ask for what is missing of the frames being put together: 'N' count 0 0, then per packet u32 frame, u16 index
    (0xffff: the whole frame: none of it came), u16 0. A frame at most every 8 ms. */
@@ -356,7 +363,7 @@ static void end_session(void) {
     u32 was = shown;
     if (was) over = 1;
     cam(0); cam_want = 0;                                  /* (the encoder first: it runs beside the decoder) */
-    if (was) { gfx_brightness(0); wup_video_close(); }     /* (the screen was the decoder's: drawn again, dark) */
+    if (was) { if (level) gfx_fade((int)level, 0); level = 0; gfx_brightness(0); wup_video_close(); }     /* (the screen was the decoder's: drawn again, dark) */
     motor(0, 0); mic(0); nfc(0); bar(0); led(0);
     if (light_off) light_off = 0;
     if (light_now) { light_now = 0; wup_backlight(wup_backlight_level()); }
@@ -433,6 +440,7 @@ static void tick(u32 now) {                               /* every 1-2 ms */
 }
 
 int main(void) {
+    wup_screen_own();                                      /* (dark until the first picture: the fades are ours) */
     last_clk = CLOCK;
     for (int i = 0; i < NASM; i++) if (!(as[i].data = malloc(FRAME_MAX))) return 1;   /* (frames put together: 700 KB) */
     if (!(cam_f = malloc(CAMF)) || !(cam_new = malloc(CAMF))) return 1;
@@ -462,8 +470,10 @@ int main(void) {
             tick(clock_ms());
         }
         unsigned b = wup_buttons(), pressed = b & ~held; held = b;
-        if (pressed & WUP_HOME) break;                       /* (Home: the Homebrew Menu, always) */
-        if (!peer_on && (over || !net_ok || (pressed & WUP_B) || now - idle_ms > 4000)) { WUP_HANDOFF->flags |= WUP_HO_STREAMER; break; }
+        if ((pressed & WUP_HOME) && !leave_ms) { if (!peer_on || !level) break; leave_ms = now ? now : 1; }   /* (HOME: the
+                                                                Homebrew Menu, always, once the picture has faded) */
+        if (leave_ms && (!level || now - leave_ms > 2 * GFX_FADE_MS)) break;
+        if (!leave_ms && !peer_on && (over || !net_ok || (pressed & WUP_B) || now - idle_ms > 4000)) { WUP_HANDOFF->flags |= WUP_HO_STREAMER; break; }
                                                              /* (the computer is done, or never came: the menu's Streamer
                                                                 screen; while a stream runs, the buttons are the computer's) */
     }

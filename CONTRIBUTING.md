@@ -5,8 +5,7 @@
 Apps live in their own repositories and build against [libwup](libwup). Start from
 [`libwup/examples/hello`](libwup/examples/hello) and [writing apps](libwup/docs/apps.md); the published apps are
 complete examples:
-[RetroArch](https://github.com/ravensclawx/wup-retroarch), [DOOM](https://github.com/ravensclawx/wup-doom),
-[Amiibo Manager](https://github.com/ravensclawx/wup-amiibo-manager).
+[RetroArch](https://github.com/ravensclawx/wup-retroarch) and [DOOM](https://github.com/ravensclawx/wup-doom).
 
 ```
 git clone https://github.com/ravensclawx/wup-homebrew

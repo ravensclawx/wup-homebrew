@@ -781,7 +781,7 @@ static void str_show(int state, int spin, const char *title, const char *sub) {
 }
 static void streamer_step(void);
 static void streamer_screen(lv_obj_t *scr) {
-    str_title = busy(page(scr, "Streamer", "B Back"), "", "", &str_sub, &str_spin);
+    str_title = busy(page(scr, "Stream", "B Back"), "", "", &str_sub, &str_spin);
     str_state = 0;
     streamer_step();
 }
@@ -817,7 +817,7 @@ static void streamer_step(void) {
         if (n < 32 || h[0] != 'H' || h[1] != 3) continue;
         close(str_sock); str_sock = -1;                /* (the port is the Streamer's now) */
         const char *err = menu_stream();
-        if (err) { str_close(); pop(); wup_alert("The Streamer Can't Be Opened", err, "OK", NULL, NULL, 0); }
+        if (err) { str_close(); pop(); wup_alert("Stream Can't Be Opened", err, "OK", NULL, NULL, 0); }
         return;
     }
 }
@@ -1001,7 +1001,7 @@ static void on_app(lv_event_t *e) {
 }
 static void on_focus(lv_event_t *e) { home_sel = (int)(intptr_t)lv_event_get_user_data(e); }
 static void home_screen(lv_obj_t *scr) {
-    lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "- Streamer    + App Store    Y Netloader    X Settings    A Open" : "- Streamer    + App Store    Y Netloader    X Settings");
+    lv_obj_t *l = page(scr, "Homebrew Menu", apps_count ? "+ App Store    - Stream    X Settings    A Open" : "+ App Store    - Stream    X Settings");
     for (int i = 0; i < ICONS; i++) {              /* (an app gone, or another in its place: its icon made again) */
         const char *now = i < apps_count && apps_list[i].icon_off ? apps_list[i].path : "";
         if (icon[i] && strcmp(icon_of[i], now)) { wup_icon_free(icon[i]); icon[i] = 0; icon_of[i][0] = 0; }

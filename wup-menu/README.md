@@ -31,7 +31,7 @@ After that, Software Update keeps it current. Read the safety notes in [docs/arc
 |---|---|
 | `boot/` | the early hook, patched into the start of Nintendo's firmware |
 | `menu/` | the Homebrew Menu |
-| `streamer/` | the Streamer: a computer's picture, sound and controls on the GamePad ([libwupstream](../libwupstream)); carried in the menu |
+| `streamer/` | Stream: a computer's picture, sound and controls on the GamePad ([libwupstream](../libwupstream)); carried in the menu |
 | `tools/` | the install: `mkflash.py` (what an install writes; emulator images), `install.py` (Wi-Fi), `flash/` (UART), `mkrepo.py` (the catalogue) |
 | `docs/` | [architecture](docs/architecture.md), [install](docs/install.md), [wiring](docs/wiring.md) |
 

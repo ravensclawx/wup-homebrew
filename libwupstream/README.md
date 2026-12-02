@@ -2,7 +2,7 @@
 
 **Connect your GamePad to your computer.** A program made with libwupstream uses a Wii U GamePad running
 [wup-homebrew](..) as its wireless screen and controller: the program draws and plays sound, and the GamePad shows it,
-plays it, and sends back everything it senses. The GamePad's side is the Homebrew Menu's **Streamer**
+plays it, and sends back everything it senses. The GamePad's side is **Stream** in the Homebrew Menu
 ([wup-menu/streamer](../wup-menu/streamer)); no app to install.
 
 [Cemu](https://github.com/ravensclawx/wup-cemu), [melonDS](https://github.com/ravensclawx/wup-melonds) and
@@ -10,7 +10,7 @@ plays it, and sends back everything it senses. The GamePad's side is the Homebre
 
 ## Try it
 
-1. On the GamePad: press **-** in the Homebrew Menu for the Streamer: "Ready to Connect".
+1. On the GamePad: press **-** in the Homebrew Menu for Stream: "Ready to Connect".
 2. On a computer on the same network: `sh build.sh`, then run an example:
 
 ```
@@ -28,7 +28,7 @@ Each finds the first GamePad waiting on the network (or give its IP address). **
 ```c
 #include "wupstream.h"
 
-wupstream *pad = wupstream_open(NULL, 30000, "My App");       /* the first GamePad on its Streamer screen */
+wupstream *pad = wupstream_open(NULL, 30000, "My App");       /* the first GamePad on its Stream screen */
 wupstream_input_t in;
 while (wupstream_input(pad, &in) == 0) {                      /* buttons, sticks, touch, motion, volume, battery */
     /* draw 854 x 480 pixels */

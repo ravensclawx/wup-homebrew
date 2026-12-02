@@ -4,7 +4,7 @@
 
 - **Hold A** while turning the pad on, or set Settings > System > Boot to Autoboot. Without that the pad boots the
   stock firmware. Press POWER to turn it off.
-- **A** opens the selected app, **X** Settings, **Y** the Netloader, **B** goes back, **-** the Streamer, **+** the App Store, **TV** the TV remote.
+- **A** opens the selected app, **X** Settings, **Y** the Netloader, **B** goes back, **-** Stream, **+** the App Store, **TV** the TV remote.
 - Settings: **Network** (Wi-Fi, File Sharing), **Appearance**, **Brightness** (10 to 100 %; the console's own setting is never touched), **System** (Boot, Date & Time, Developer Mode, firmware, storage).
 - **File Sharing** is FTP on port 21 (passive): `ftp://<pad IP>` in any FTP app. With a password the user name is
   `pad`. Apps copied to `/apps` appear by themselves.

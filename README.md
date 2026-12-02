@@ -60,7 +60,7 @@ Menu, over Wi-Fi ([wup-menu/docs/install.md](wup-menu/docs/install.md)).
 | [`libwup`](libwup) | the SDK: the runtime every app is built on (C library, LVGL, threads, sockets, the pad's hardware), the `.wup` app format, and the tools to build, send and debug apps |
 | [`wup-menu`](wup-menu) | the early hook, the Homebrew Menu (with its App Store and Software Update), and the install tools (UART, Wi-Fi) |
 | [`wup-menu-installer`](wup-menu-installer) | the Homebrew Menu Installer: a Wii U app that installs through the GamePad's own firmware update |
-| [`libwupstream`](libwupstream) | the library for computer programs that use the GamePad through the menu's Streamer |
+| [`libwupstream`](libwupstream) | the library for computer programs that use the GamePad through the menu's Stream |
 | [`wup-emu`](wup-emu) | the GamePad emulator, running the real boot ROM and flash of your own pad |
 | [`website`](website) | the website: plain HTML, published on GitHub Pages |
 

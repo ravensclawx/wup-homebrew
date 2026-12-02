@@ -45,8 +45,7 @@ typedef struct {
 
 wupstream *wupstream_open(const char *ip, int timeout_ms, const char *name);   /* NULL ip: the first GamePad on
                                                                 its Streamer screen; NULL if none answered. name: your program's, up
-                                                                to 24 letters: the GamePad shows it. A GamePad takes one
-                                                                program at a time. Several GamePads: one wupstream each */
+                                                                to 24 letters. A GamePad takes one program at a time. Several GamePads: one wupstream each */
 int wupstream_frame(wupstream *w, const void *pixels, int stride, int format);   /* 0, or -1: the GamePad is gone; paced to its refresh */
 int wupstream_audio(wupstream *w, const int16_t *lr, int frames);                /* 16-bit L,R pairs at 48 kHz */
 int wupstream_mic(wupstream *w, int16_t *samples, int max);       /* the microphone: 16-bit mono, 48 kHz; -> how many

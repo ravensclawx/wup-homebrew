@@ -204,6 +204,7 @@ wupstream *wupstream_open(const char *ip, int timeout_ms, const char *name) {
         }
         closesocket(find);
         if (!ok) { wupstream_close(w); return 0; }
+        if (end < now() + 6) end = now() + 6;                        /* (there is one: its menu starts the Streamer first) */
     }
     while (!w->have || !w->locked) {                                 /* hello until it answers, and we know where its screen's refresh is */
         pump(w);

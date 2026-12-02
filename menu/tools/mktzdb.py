@@ -10,7 +10,7 @@ menu asks (clock.c) answers with an IANA name; the pad has no tz database of its
 import os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), 'menu', 'tzdb.c')
+OUT = os.path.join(os.path.dirname(HERE), 'app', 'tzdb.c')
 Z = sys.argv[1] if len(sys.argv) > 1 else '/usr/share/zoneinfo'
 
 

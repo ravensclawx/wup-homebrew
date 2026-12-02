@@ -2,9 +2,12 @@
  * with the IR port on the top edge (libwup: wup_ir_send_*, the kernel's ir.c), as one of the popular US TV brands'
  * remotes. Their codes: IRDB (github.com/probonopd/irdb, codes/<brand>/TV) and Flipper-IRDB (github.com/Lucaslhm/
  * Flipper-IRDB, TVs/<brand>), as noted on each. The remote chosen (Remotes: a tile each) is kept in /config/remote, by name.
+ * Or a remote of your own: named, then taught key by key with the real one held to the top edge (wup_ir_learn, in a thread
+ * of its own; the learn screen). Each is a file, /config/learned<id>.
  * Sending takes up to a quarter second: it runs from the menu's loop (ui_defer), never inside an LVGL event. */
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include "menu.h"
 #include "fs.h"
 #include "remote_icons.h"
@@ -33,29 +36,74 @@ static const brand_t brands[] = {
 #undef ROKU
 #undef N
 #define NBRANDS ((int)(sizeof brands / sizeof brands[0]))
-static int current = -1;                           /* the remote in use */
+static int current = -1;                           /* the remote in use: a brand, or NBRANDS + a learned one's id */
+
+/* ---- learned remotes */
+#define MAXR 8
+#define MAXD 200                                   /* durations a key keeps (a Samsung press: 135) */
+#define NAME_MAX_LEN 16
+#define LR_MAGIC 0x314e524cu                       /* "LRN1" */
+typedef struct { uint32_t magic; char name[28]; } lr_head_t;
+static struct { lr_head_t h; uint16_t n[NKEYS]; uint16_t us[NKEYS][MAXD]; } lr;   /* the learned remote in use */
+static int lr_id = -1;                             /* which one lr holds */
+static void lr_path(char *p, int id) { snprintf(p, 24, "/config/learned%d", id); }
+static int lr_head(int id, lr_head_t *h) {
+    char p[24]; lr_path(p, id);
+    if (fs_read(p, 0, h, sizeof *h) != (int)sizeof *h || h->magic != LR_MAGIC) return 0;
+    h->name[sizeof h->name - 1] = 0;
+    return 1;
+}
+static int lr_load(int id) {
+    char p[24]; lr_path(p, id);
+    if (lr_id == id) return 1;
+    lr_id = -1;
+    if (fs_read(p, 0, &lr, sizeof lr) != (int)sizeof lr || lr.h.magic != LR_MAGIC) return 0;
+    for (int k = 0; k < NKEYS; k++) if (lr.n[k] > MAXD) lr.n[k] = 0;
+    lr.h.name[sizeof lr.h.name - 1] = 0; lr_id = id;
+    return 1;
+}
+static int lr_save(void) {
+    char p[24]; lr_path(p, lr_id);
+    if (!fs_ok()) return -1;
+    lfs_mkdir(&fs_lfs, "/config");
+    return fs_write(p, &lr, sizeof lr);
+}
+static const char *current_name(void) { return current >= NBRANDS ? lr.h.name : brands[current].name; }
 
 #define CUR_MAGIC 0x31525543u                      /* "CUR1" */
 static struct { uint32_t magic; char name[28]; } saved;
+static void use_default(void) {
+    current = 0;
+    for (int i = 0; i < NBRANDS; i++) if (!strcmp(brands[i].name, "Samsung TV")) current = i;
+}
 static void load_current(void) {
     if (current >= 0) return;
-    current = 0;
-    for (int i = 0; i < NBRANDS; i++) if (!strcmp(brands[i].name, "Samsung TV")) current = i;   /* (the default) */
-    if (fs_read("/config/remote", 0, &saved, sizeof saved) == (int)sizeof saved && saved.magic == CUR_MAGIC)
-        for (int i = 0; i < NBRANDS; i++) if (!strncmp(brands[i].name, saved.name, sizeof saved.name)) current = i;
+    use_default();
+    if (fs_read("/config/remote", 0, &saved, sizeof saved) == (int)sizeof saved && saved.magic == CUR_MAGIC) {
+        if (saved.name[0] == 1 && saved.name[1] >= '0' && saved.name[1] < '0' + MAXR) { if (lr_load(saved.name[1] - '0')) current = NBRANDS + lr_id; }
+        else for (int i = 0; i < NBRANDS; i++) if (!strncmp(brands[i].name, saved.name, sizeof saved.name)) current = i;
+    }
 }
 static void save_current(void) {
     if (!fs_ok()) return;
-    memset(&saved, 0, sizeof saved); saved.magic = CUR_MAGIC; snprintf(saved.name, sizeof saved.name, "%s", brands[current].name);
+    memset(&saved, 0, sizeof saved); saved.magic = CUR_MAGIC; 
+    if (current >= NBRANDS) { saved.name[0] = 1; saved.name[1] = (char)('0' + current - NBRANDS); }   /* (a learned one: its id) */
+    else snprintf(saved.name, sizeof saved.name, "%s", brands[current].name);
     lfs_mkdir(&fs_lfs, "/config"); fs_write("/config/remote", &saved, sizeof saved);
 }
-static int has_code(int k) { return k == K_NUM || brands[current].code[k] >= 0; }
+static int has_code(int k) { return k == K_NUM || (current >= NBRANDS ? lr.n[k] > 0 : brands[current].code[k] >= 0); }
 
 /* ---- sending (from the loop: ui_defer) */
 static int pending = -1;
 static void send_now(void) {
     int k = pending; pending = -1;
     if (k < 0 || k >= NKEYS) return;
+    if (current >= NBRANDS) {
+        static uint32_t us[MAXD];
+        for (int i = 0; i < lr.n[k]; i++) us[i] = lr.us[k][i];
+        if (lr.n[k]) wup_ir_send(38000, us, lr.n[k]);
+        return;
+    }
     const brand_t *b = &brands[current]; int c = b->code[k];
     if (c < 0) return;
     switch (b->proto) {
@@ -87,59 +135,71 @@ static pal_t pal(void) {
 #define BLUE lv_palette_main(LV_PALETTE_BLUE)
 
 /* ---- keys: buttons outside the focus group (touch only), their icon and label recoloured with their state */
-typedef struct { int k; lv_obj_t *icon, *label; lv_color_t icon_ink, label_ink; } keyinfo_t;
+typedef struct { int k; lv_obj_t *obj, *icon, *label; lv_color_t icon_ink, label_ink; int row, flat, ring; } keyinfo_t;
+static int learning, target = -1;                  /* the learn screen: on; the key it waits for (-1 none) */
+static keyinfo_t *shown[NKEYS];                    /* its keys on screen: their look changes as they are learned */
+static void learn_pick(int k);
 static void tint(const keyinfo_t *ki, int white) {          /* pressed: white; else the key's own colours */
     if (ki->icon) { lv_obj_set_style_image_recolor(ki->icon, white ? lv_color_white() : ki->icon_ink, 0); lv_obj_set_style_image_recolor_opa(ki->icon, LV_OPA_COVER, 0); }
     if (ki->label) lv_obj_set_style_text_color(ki->label, white ? lv_color_white() : ki->label_ink, 0);
+}
+static void look(keyinfo_t *ki) {                  /* a key as it is now: live, or off; learning: the one waited for is blue */
+    pal_t p = pal(); lv_obj_t *b = ki->obj;
+    int k = ki->k, live = has_code(k), power = k == K_POWER, lit = learning && k == target, can = live || learning;
+    lv_obj_set_style_bg_color(b, lit ? BLUE : !live ? p.well : power ? p.power : ki->ring ? p.key2 : p.key, 0);
+    lv_obj_set_style_bg_opa(b, ki->flat && !lit ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b, ki->ring ? 6 : ki->flat || lit || (power && live) ? 0 : 1, 0);
+    lv_obj_set_style_border_color(b, ki->ring ? p.well : p.edge, 0);
+    if (can) { lv_obj_set_style_bg_color(b, BLUE, LV_STATE_PRESSED); lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED); if (!ki->ring) lv_obj_set_style_border_width(b, 0, LV_STATE_PRESSED); }
+    lv_obj_set_style_opa(b, live || lit ? LV_OPA_COVER : LV_OPA_60, 0);
+    ki->icon_ink = ki->label_ink = !live ? p.sub : power ? lv_color_white() : p.ink;
+    if (ki->icon && ki->label && !ki->row && live) ki->label_ink = p.sub;   /* (a label under an icon: quieter) */
+    tint(ki, lit);
 }
 static int repeats(int k) { return k == K_VOLU || k == K_VOLD || k == K_CHU || k == K_CHD || k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT; }
 static void numpad_open(void);
 static void key_event(lv_event_t *e) {
     keyinfo_t *ki = lv_event_get_user_data(e);
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_DELETE) { lv_free(ki); return; }
-    if (!has_code(ki->k)) return;                       /* (a key the remote lacks: nothing, no sound) */
+    if (code == LV_EVENT_DELETE) { if (ki->k < NKEYS && shown[ki->k] == ki) shown[ki->k] = 0; lv_free(ki); return; }
+    if (!has_code(ki->k) && !learning) return;          /* (a key the remote lacks: nothing, no sound) */
     if (code == LV_EVENT_PRESSED) {
         tint(ki, 1); sound_click();
-        if (ki->k == K_NUM) return;
+        if (ki->k == K_NUM || learning) return;
         pending = ki->k; ui_defer(send_now);
-    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) tint(ki, 0);
-    else if (code == LV_EVENT_LONG_PRESSED_REPEAT && repeats(ki->k)) { pending = ki->k; ui_defer(send_now); }   /* (held: again, as a remote repeats) */
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) tint(ki, learning && ki->k == target);
+    else if (code == LV_EVENT_LONG_PRESSED_REPEAT && !learning && repeats(ki->k)) { pending = ki->k; ui_defer(send_now); }   /* (held: again, as a remote repeats) */
     else if (code == LV_EVENT_CLICKED && ki->k == K_NUM) numpad_open();
+    else if (code == LV_EVENT_CLICKED && learning) learn_pick(ki->k);
 }
+enum { PLAIN, ROW, FLAT, RING };                        /* an icon over its label, beside it; no key of its own until pressed; a ring around */
 static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, int r, int k, const lv_image_dsc_t *icon, const char *label,
-                     const lv_font_t *font, int row) {
-    pal_t p = pal();
-    int live = has_code(k), power = k == K_POWER;
+                     const lv_font_t *font, int kind) {
     lv_obj_t *b = lv_button_create(parent);
     lv_group_remove_obj(b);
     lv_obj_remove_style_all(b);
     lv_obj_set_pos(b, x, y); lv_obj_set_size(b, w, h);
     lv_obj_set_style_radius(b, r, 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(b, !live ? p.well : power ? p.power : p.key, 0);
-    lv_obj_set_style_border_width(b, power && live ? 0 : 1, 0); lv_obj_set_style_border_color(b, p.edge, 0);
-    if (live) { lv_obj_set_style_bg_color(b, BLUE, LV_STATE_PRESSED); lv_obj_set_style_border_width(b, 0, LV_STATE_PRESSED); }
-    lv_obj_set_flex_flow(b, row ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(b, kind == ROW ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(b, 4, 0); lv_obj_set_style_pad_column(b, 8, 0);
-    keyinfo_t *ki = lv_malloc(sizeof *ki); memset(ki, 0, sizeof *ki); ki->k = k;
-    ki->icon_ink = ki->label_ink = !live ? p.sub : power ? lv_color_white() : p.ink;
-    if (icon && label && !row && live) ki->label_ink = p.sub;   /* (a label under an icon: quieter) */
+    keyinfo_t *ki = lv_malloc(sizeof *ki); memset(ki, 0, sizeof *ki);
+    ki->k = k; ki->obj = b; ki->row = kind == ROW; ki->flat = kind == FLAT; ki->ring = kind == RING;
     if (icon) { ki->icon = lv_image_create(b); lv_image_set_src(ki->icon, icon); }
     if (label) {
         ki->label = lv_label_create(b); lv_label_set_text(ki->label, label);
         lv_obj_set_style_text_font(ki->label, font ? font : &inter_16, 0);
     }
-    if (!live) lv_obj_set_style_opa(b, LV_OPA_60, 0);
-    tint(ki, 0);
+    look(ki);
+    if (learning && k < NKEYS) shown[k] = ki;
     lv_obj_add_event_cb(b, key_event, LV_EVENT_ALL, ki);
     return b;
 }
 
 /* ---- the number pad, over the remote */
-static lv_obj_t *pad;
-static void pad_close(lv_event_t *e) { (void)e; if (pad) { sound_click(); lv_obj_delete_async(pad); pad = 0; } }
+static lv_obj_t *pad, *pad_line;
+static void line_text(void);
+static void pad_close(lv_event_t *e) { (void)e; if (pad) { sound_click(); lv_obj_delete_async(pad); pad = pad_line = 0; } }
 static void pad_scrim(lv_event_t *e) { if (lv_event_get_target(e) == lv_event_get_current_target(e)) pad_close(e); }
 static void numpad_open(void) {
     pal_t p = pal();
@@ -154,6 +214,7 @@ static void numpad_open(void) {
     lv_obj_set_style_border_width(box, 1, 0); lv_obj_set_style_border_color(box, p.edge, 0);
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *h = lv_label_create(box); lv_label_set_text(h, "Numbers"); lv_obj_set_style_text_color(h, p.sub, 0);
+    if (learning) { pad_line = h; line_text(); }
     lv_obj_set_pos(h, 22, 14);
     lv_obj_t *x = lv_button_create(box); lv_group_remove_obj(x); lv_obj_remove_style_all(x);
     lv_obj_set_size(x, 32, 32); lv_obj_set_pos(x, 340 - 26 - 16, 10); lv_obj_set_style_radius(x, LV_RADIUS_CIRCLE, 0);
@@ -180,31 +241,25 @@ static lv_obj_t *round_button(lv_obj_t *parent, int d, const lv_image_dsc_t *ico
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     return b;
 }
-void remote_screen(lv_obj_t *scr) {
-    load_current();
-    pad = 0;
+static void learn_screen(lv_obj_t *scr);
+static void learn_end(void);
+static void on_edit(lv_event_t *e);
+static lv_obj_t *pill_button(lv_obj_t *parent, const char *text, lv_color_t bg, lv_color_t ink, lv_event_cb_t cb) {
+    lv_obj_t *b = lv_button_create(parent); lv_group_remove_obj(b); lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, LV_SIZE_CONTENT, 36); lv_obj_set_style_pad_hor(b, 18, 0); lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_bg_color(b, bg, 0); lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0); lv_obj_set_style_bg_opa(b, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_t *l = lv_label_create(b); lv_label_set_text(l, text); lv_obj_set_style_text_color(l, ink, 0); lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    return b;
+}
+static void face(lv_obj_t *a) {
     pal_t p = pal();
-    lv_obj_t *after = 0, *right = 0;
-    lv_obj_t *a = ui_bar(scr, "TV Remote", NULL, &after, &right);
-    lv_obj_t *chip = lv_button_create(after); lv_group_remove_obj(chip); lv_obj_remove_style_all(chip);
-    lv_obj_set_size(chip, LV_SIZE_CONTENT, 34); lv_obj_set_style_radius(chip, 17, 0); lv_obj_set_style_pad_hor(chip, 14, 0);
-    lv_obj_set_style_bg_color(chip, p.key2, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_70, LV_STATE_PRESSED);
-    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(chip, 8, 0);
-    lv_obj_t *ti = lv_image_create(chip); lv_image_set_src(ti, &ri_tv);
-    lv_obj_set_style_image_recolor(ti, p.sub, 0); lv_obj_set_style_image_recolor_opa(ti, LV_OPA_COVER, 0);
-    lv_obj_t *tl = lv_label_create(chip); lv_label_set_text(tl, brands[current].name); lv_obj_set_style_text_font(tl, &inter_16, 0);
-    lv_obj_set_style_text_color(tl, p.ink, 0);
-    lv_obj_t *dn = lv_image_create(chip); lv_image_set_src(dn, &ri_small_down);
-    lv_obj_set_style_image_recolor(dn, p.sub, 0); lv_obj_set_style_image_recolor_opa(dn, LV_OPA_COVER, 0);
-    lv_obj_add_event_cb(chip, on_chip, LV_EVENT_CLICKED, NULL);
-    round_button(right, 44, &ri_close, p.key2, p.ink, on_close);
     /* the face, in the 416 px below the bar (the mockups' layout) */
-    key(a, 40, 66, 84, 84, 42, K_POWER, &ri_power, NULL, NULL, 0);
-    key(a, 140, 66, 84, 84, 22, K_INPUT, &ri_input, "Input", NULL, 0);
-    key(a, 40, 166, 84, 84, 22, K_MUTE, &ri_mute, "Mute", NULL, 0);
-    key(a, 140, 166, 84, 84, 22, K_NUM, NULL, "123", &inter_24, 0);
-    key(a, 40, 266, 184, 84, 22, K_MENU, &ri_menu, "Menu", NULL, 0);
+    key(a, 40, 66, 84, 84, 42, K_POWER, &ri_power, NULL, NULL, PLAIN);
+    key(a, 140, 66, 84, 84, 22, K_INPUT, &ri_input, "Input", NULL, PLAIN);
+    key(a, 40, 166, 84, 84, 22, K_MUTE, &ri_mute, "Mute", NULL, PLAIN);
+    key(a, 140, 166, 84, 84, 22, K_NUM, NULL, "123", &inter_24, PLAIN);
+    key(a, 40, 266, 184, 84, 22, K_MENU, &ri_menu, "Menu", NULL, PLAIN);
     /* the D-pad: a well, four arrows, OK */
     int cx = 432, cy = 176, R = 122;
     lv_obj_t *well = lv_obj_create(a);
@@ -215,15 +270,11 @@ void remote_screen(lv_obj_t *scr) {
     static const struct { int k, dx, dy; const lv_image_dsc_t *ic; } arrows[4] = {
         { K_UP, 0, -84, &ri_chev_up }, { K_DOWN, 0, 84, &ri_chev_down }, { K_LEFT, -84, 0, &ri_chev_left }, { K_RIGHT, 84, 0, &ri_chev_right } };
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *b = key(a, cx + arrows[i].dx - 34, cy + arrows[i].dy - 34, 68, 68, LV_RADIUS_CIRCLE, arrows[i].k, arrows[i].ic, NULL, NULL, 0);
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(b, 0, 0);   /* (in the well: no key of their own until pressed) */
-        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
+        key(a, cx + arrows[i].dx - 34, cy + arrows[i].dy - 34, 68, 68, LV_RADIUS_CIRCLE, arrows[i].k, arrows[i].ic, NULL, NULL, FLAT);
     }
-    lv_obj_t *ok = key(a, cx - 48, cy - 48, 96, 96, LV_RADIUS_CIRCLE, K_OK, NULL, "OK", &inter_24, 0);
-    lv_obj_set_style_bg_color(ok, has_code(K_OK) ? p.key2 : p.well, 0);
-    lv_obj_set_style_border_width(ok, 6, 0); lv_obj_set_style_border_color(ok, p.well, 0);
-    key(a, cx - 122, cy + R + 16, 116, 48, 24, K_BACK, &ri_back, "Back", NULL, 1);
-    key(a, cx + 6, cy + R + 16, 116, 48, 24, K_HOME, &ri_home, "Home", NULL, 1);
+    key(a, cx - 48, cy - 48, 96, 96, LV_RADIUS_CIRCLE, K_OK, NULL, "OK", &inter_24, RING);
+    key(a, cx - 122, cy + R + 16, 116, 48, 24, K_BACK, &ri_back, "Back", NULL, ROW);
+    key(a, cx + 6, cy + R + 16, 116, 48, 24, K_HOME, &ri_home, "Home", NULL, ROW);
     /* volume and channel: a pill holding two round keys, each centred on the pill's end (an even 9 px around) */
     for (int i = 0; i < 2; i++) {
         int x = 640 + i * 102, y = 58, w = 80, h = 300;
@@ -234,26 +285,208 @@ void remote_screen(lv_obj_t *scr) {
         lv_obj_remove_flag(pl, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_t *l = lv_label_create(pl); lv_label_set_text(l, i ? "CH" : "VOL"); lv_obj_set_style_text_font(l, &inter_16, 0);
         lv_obj_set_style_text_color(l, p.sub, 0); lv_obj_center(l);
-        key(a, x + 9, y + 9, 62, 62, LV_RADIUS_CIRCLE, i ? K_CHU : K_VOLU, i ? &ri_chev_up : &ri_plus, NULL, NULL, 0);
-        key(a, x + 9, y + h - 71, 62, 62, LV_RADIUS_CIRCLE, i ? K_CHD : K_VOLD, i ? &ri_chev_down : &ri_minus, NULL, NULL, 0);
+        key(a, x + 9, y + 9, 62, 62, LV_RADIUS_CIRCLE, i ? K_CHU : K_VOLU, i ? &ri_chev_up : &ri_plus, NULL, NULL, PLAIN);
+        key(a, x + 9, y + h - 71, 62, 62, LV_RADIUS_CIRCLE, i ? K_CHD : K_VOLD, i ? &ri_chev_down : &ri_minus, NULL, NULL, PLAIN);
     }
 }
+void remote_screen(lv_obj_t *scr) {
+    load_current();
+    learn_end(); pad = pad_line = 0;
+    pal_t p = pal();
+    lv_obj_t *after = 0, *right = 0;
+    lv_obj_t *a = ui_bar(scr, "TV Remote", NULL, &after, &right);
+    lv_obj_t *chip = lv_button_create(after); lv_group_remove_obj(chip); lv_obj_remove_style_all(chip);
+    lv_obj_set_size(chip, LV_SIZE_CONTENT, 34); lv_obj_set_style_radius(chip, 17, 0); lv_obj_set_style_pad_hor(chip, 14, 0);
+    lv_obj_set_style_bg_color(chip, p.key2, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(chip, 8, 0);
+    lv_obj_t *ti = lv_image_create(chip); lv_image_set_src(ti, current >= NBRANDS ? &ri_remote : &ri_tv);
+    lv_obj_set_style_image_recolor(ti, p.sub, 0); lv_obj_set_style_image_recolor_opa(ti, LV_OPA_COVER, 0);
+    lv_obj_t *tl = lv_label_create(chip); lv_label_set_text(tl, current_name()); lv_obj_set_style_text_font(tl, &inter_16, 0);
+    lv_obj_set_style_text_color(tl, p.ink, 0);
+    lv_obj_t *dn = lv_image_create(chip); lv_image_set_src(dn, &ri_small_down);
+    lv_obj_set_style_image_recolor(dn, p.sub, 0); lv_obj_set_style_image_recolor_opa(dn, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(chip, on_chip, LV_EVENT_CLICKED, NULL);
+    if (current >= NBRANDS) pill_button(right, "Edit", p.key2, p.ink, on_edit);
+    round_button(right, 44, &ri_close, p.key2, p.ink, on_close);
+    face(a);
+}
 
-/* ---- remotes: every one as a tile, 3 x 3, in alphabetical order (the table is); the one in use outlined and checked */
+/* ---- the learn screen: the remote itself, its keys faint until learned. It asks for one key after another (blue, and
+ * a line below says what to press), tapping one asks for that. The code is caught in a thread (it waits with the IR
+ * port); what it caught is taken over by a timer, on the screen's side. */
+static const char *const key_name[NKEYS] = { "Power", "Input", "Mute", "Menu", "Up", "Down", "Left", "Right", "OK", "Back", "Home", "Volume Up",
+    "Volume Down", "Channel Up", "Channel Down", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "OK" };
+static const int8_t learn_order[] = { K_POWER, K_VOLU, K_VOLD, K_MUTE, K_CHU, K_CHD, K_INPUT, K_MENU, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_HOME };
+#define NORDER ((int)sizeof learn_order)
+#define MIN_CODE 11                                /* durations: fewer is a held key's repeat mark, or stray light */
+static volatile int learn_on, learn_runs, caught;  /* caught: how many are in code[] (the thread waits until taken) */
+static uint32_t code[MAXD];
+static int editing, unsaved, before;               /* an old one is changed; keys not saved yet; the remote in use before a new one */
+static uint32_t asked_at;
+static lv_timer_t *learn_timer; static lv_obj_t *line, *skip;
+static void learn_run(void *arg) {
+    (void)arg;
+    while (learn_on) {
+        int n = wup_ir_learn(code, MAXD, 250);
+        if (n >= MIN_CODE && learn_on) { caught = n; while (caught && learn_on) wup_thread_sleep(10); }
+        else if (n) wup_thread_sleep(n < 0 ? 250 : 100);    /* (stray light: the screen gets its turn) */
+    }
+    learn_runs = 0;
+}
+static void learn_save(void) {
+    if (!unsaved) return;
+    unsaved = 0;
+    if (lr_save() < 0) { wup_notice("Couldn't Save", 0); return; }
+    save_current();
+}
+static void learn_end(void) {
+    if (!learning) return;
+    learning = 0; learn_on = 0; target = -1;
+    learn_save();
+    char p[24]; lr_path(p, lr_id);
+    lr_head_t h;
+    if (!lr_head(lr_id, &h)) { lr_id = -1; current = before; if (current >= NBRANDS && !lr_load(current - NBRANDS)) use_default(); }   /* (a new one with nothing learned: never was) */
+}
+static void line_text(void) {
+    char t[96];
+    int any = 0, all = 1;
+    for (int i = 0; i < NKEYS; i++) any |= lr.n[i] > 0;
+    for (int i = 0; i < NORDER; i++) all &= lr.n[learn_order[i]] > 0;
+    if (target >= 0) snprintf(t, sizeof t, "Point your remote at the top of the GamePad and press %s.", key_name[target]);
+    else snprintf(t, sizeof t, all && !editing ? "All set. Tap Done." : any ? "Tap a button to learn it." : "Tap a button, then press it on your remote.");
+    if (line) lv_label_set_text(line, t);
+    if (skip) { if (target >= 0) lv_obj_remove_flag(skip, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(skip, LV_OBJ_FLAG_HIDDEN); }
+    if (pad_line) {                                /* (the number pad covers the line: its heading, shorter) */
+        int here = target >= K_0;
+        if (here) snprintf(t, sizeof t, "Press %s on your remote", key_name[target]);
+        lv_label_set_text(pad_line, here ? t : "Numbers");
+    }
+}
+static void ask(int k) {
+    int was = target;
+    target = k; asked_at = wup_us();
+    if (was >= 0 && shown[was]) look(shown[was]);
+    if (k >= 0 && shown[k]) look(shown[k]);
+    line_text();
+}
+static int next_after(int k) {                     /* the next key not learned yet, in order (from the first for a key outside it) */
+    int at = -1;
+    for (int i = 0; i < NORDER; i++) if (learn_order[i] == k) at = i;
+    if (k >= 0 && at < 0) return -1;               /* (the numbers: one at a time, as tapped) */
+    for (int i = at + 1; i < NORDER; i++) if (!lr.n[learn_order[i]]) return learn_order[i];
+    return -1;
+}
+static void learn_pick(int k) { ask(k == target ? -1 : k); }      /* (the one waited for: stop) */
+static int same_code(const uint16_t *a, int na, const uint32_t *b, int nb) {   /* the last key's, still held */
+    int n = na < nb ? na : nb;
+    if (n > 60) n = 60;
+    for (int i = 0; i < n; i++) { uint32_t d = a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]; if (a[i] < 60000 && d > 200 + a[i] / 4u) return 0; }
+    return n >= MIN_CODE;
+}
+static int last_key = -1;
+static void learn_tick(lv_timer_t *t) {
+    if (ui_top() != learn_screen || !learning) { lv_timer_delete(t); learn_timer = 0; line = skip = 0; learn_end(); return; }
+    if (!learn_runs) { learn_runs = learn_on = 1; int th = wup_thread_start(learn_run, NULL, 4096, 0); if (th < 0) learn_runs = 0; else wup_thread_detach(th); }
+    if (target >= 0 && wup_us() - asked_at > 60000000u) ask(-1);       /* (a minute: it stops waiting) */
+    if (!caught) return;
+    int n = caught, k = target;
+    if (k < 0 || wup_alert_shown() || (last_key >= 0 && last_key != k && same_code(lr.us[last_key], lr.n[last_key], code, n))) { caught = 0; return; }
+    if (n >= MAXD - 1)                             /* full, in the middle of a repeat: back to the last whole one */
+        for (int i = n - 1; i >= MIN_CODE; i--) if ((i & 1) && code[i] >= 10000) { n = i; break; }
+    for (int i = 0; i < n; i++) lr.us[k][i] = (uint16_t)(code[i] > 65535 ? 65535 : code[i]);
+    lr.n[k] = (uint16_t)n;
+    caught = 0; last_key = k; unsaved = 1; ui_defer(learn_save);
+    char txt[40]; snprintf(txt, sizeof txt, "%s Learned", key_name[k]); wup_notice(txt, 1);
+    ask(next_after(k));
+    if (shown[k]) look(shown[k]);
+}
+static void on_done(lv_event_t *e) { (void)e; ui_pop(); }
+static void on_skip(lv_event_t *e) { (void)e; sound_click(); if (target >= 0) ask(next_after(target)); }
+static void delete_go(void) {
+    char p[24]; lr_path(p, lr_id);
+    unsaved = 0; learning = 0; learn_on = 0; target = -1;
+    fs_remove(p); lr_id = -1;
+    use_default(); save_current();
+    ui_pop();
+    wup_notice("Remote Deleted", 1);
+}
+static void on_delete(lv_event_t *e) {
+    (void)e;
+    static char t[48]; snprintf(t, sizeof t, "Delete \"%s\"?", lr.h.name);
+    ask(-1);
+    wup_alert(t, "The buttons it learned are deleted too.", "Delete", "Cancel", delete_go, 1);
+}
+static void learn_screen(lv_obj_t *scr) {
+    pal_t p = pal();
+    pad = pad_line = 0; memset(shown, 0, sizeof shown);
+    learning = 1; last_key = -1; target = -1; caught = 0; learn_on = 1;
+    lv_obj_t *right = 0;
+    lv_obj_t *a = ui_bar(scr, lr.h.name, NULL, NULL, &right);
+    if (editing) pill_button(right, "Delete", p.key2, p.power, on_delete);
+    pill_button(right, "Done", BLUE, lv_color_white(), on_done);
+    target = editing ? -1 : next_after(-1); asked_at = wup_us();
+    face(a);
+    line = lv_label_create(a); lv_obj_set_style_text_color(line, p.sub, 0); lv_obj_set_pos(line, 40, 380);
+    skip = pill_button(a, "Skip", p.key2, p.ink, on_skip); lv_obj_set_pos(skip, 746, 372);
+    line_text();
+    if (!learn_timer) learn_timer = lv_timer_create(learn_tick, 50, NULL);
+}
+static void on_edit(lv_event_t *e) { (void)e; editing = 1; before = current; ui_push(learn_screen); }
+
+/* ---- remotes: every one as a tile, three across, in alphabetical order, learned ones among them; the one in use outlined
+ * and checked. + (top right) adds one. More than nine: the tiles scroll, the next row peeking in */
 static void on_pick(lv_event_t *e) {
-    current = (int)(intptr_t)lv_event_get_user_data(e); save_current(); ui_pop();
+    int c = (int)(intptr_t)lv_event_get_user_data(e);
+    if (c < NBRANDS || lr_load(c - NBRANDS)) { current = c; save_current(); }
+    ui_pop();
+}
+static void add_done(void) {
+    lr_head_t h; int id = 0;
+    while (id < MAXR && lr_head(id, &h)) id++;
+    if (id == MAXR) { ui_pop(); return; }
+    before = current; editing = 0;
+    memset(&lr, 0, sizeof lr); lr.h.magic = LR_MAGIC; snprintf(lr.h.name, sizeof lr.h.name, "%s", ui_text());
+    lr_id = id; current = NBRANDS + id;
+    ui_pop(); ui_pop();                                /* (the keyboard, the tiles: the remote, and over it its learning) */
+    ui_push(learn_screen);
+}
+static void on_add(lv_event_t *e) {
+    (void)e;
+    lr_head_t h; int n = 0;
+    for (int id = 0; id < MAXR; id++) n += lr_head(id, &h);
+    if (n == MAXR) { wup_alert("Can't Add a Remote", "Delete one of your own first: choose it, then Edit.", "OK", NULL, NULL, 0); return; }
+    ui_ask_text("Remote Name", "Name", 1, NAME_MAX_LEN, add_done);
 }
 static void on_tile_down(lv_event_t *e) { (void)e; sound_click(); }
 static void on_back(lv_event_t *e) { (void)e; ui_pop(); }
 static void remotes_screen(lv_obj_t *scr) {
     load_current();
     pal_t p = pal();
-    lv_obj_t *left = 0;
-    lv_obj_t *a = ui_bar(scr, "Remotes", &left, NULL, NULL);
+    lv_obj_t *left = 0, *right = 0;
+    lv_obj_t *a = ui_bar(scr, "Remotes", &left, NULL, &right);
     round_button(left, 44, &ri_back_title, p.key2, p.ink, on_back);
-    const int cols = 3, gap = 16, x0 = 32, y0 = 24, tw = (854 - 2 * x0 - (cols - 1) * gap) / cols, th = (416 - 2 * y0 - 2 * gap) / 3;
+    round_button(right, 44, &ri_plus, p.key2, p.ink, on_add);
+    static struct { int id; char name[28]; } all[NBRANDS + MAXR]; int count = 0;
     for (int i = 0; i < NBRANDS; i++) {
-        int cur = i == current;
+        all[count].id = i; snprintf(all[count].name, sizeof all[count].name, "%s", brands[i].name);
+        char *tv = strstr(all[count].name, " TV"); if (tv) *tv = 0;   /* (the tiles: the brand alone; the remote's chip says "Samsung TV") */
+        count++;
+    }
+    for (int id = 0; id < MAXR; id++) {                  /* (the table is in order: each one put in its place) */
+        lr_head_t h;
+        if (!lr_head(id, &h)) continue;
+        int at = count++;
+        while (at > 0 && strcasecmp(all[at - 1].name, h.name) > 0) { all[at] = all[at - 1]; at--; }
+        all[at].id = NBRANDS + id; snprintf(all[at].name, sizeof all[at].name, "%s", h.name);
+    }
+    const int cols = 3, gap = 16, x0 = 32, y0 = 24, tw = (854 - 2 * x0 - (cols - 1) * gap) / cols, th = count > 9 ? 104 : (416 - 2 * y0 - 2 * gap) / 3;
+    if (count > 9) {
+        lv_obj_add_flag(a, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(a, LV_DIR_VER); lv_obj_set_scrollbar_mode(a, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_style_pad_bottom(a, y0, 0);
+    }
+    for (int i = 0; i < count; i++) {
+        int cur = all[i].id == current;
         lv_obj_t *b = lv_button_create(a); lv_group_remove_obj(b); lv_obj_remove_style_all(b);
         lv_obj_set_pos(b, x0 + (i % cols) * (tw + gap), y0 + (i / cols) * (th + gap)); lv_obj_set_size(b, tw, th);
         lv_obj_set_style_radius(b, 20, 0);
@@ -262,11 +495,9 @@ static void remotes_screen(lv_obj_t *scr) {
         lv_obj_set_style_border_width(b, cur ? 3 : 1, 0); lv_obj_set_style_border_color(b, cur ? BLUE : p.edge, 0);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN); lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(b, 8, 0);
-        lv_obj_t *im = lv_image_create(b); lv_image_set_src(im, &ri_tv_tile);
+        lv_obj_t *im = lv_image_create(b); lv_image_set_src(im, all[i].id >= NBRANDS ? &ri_remote_tile : &ri_tv_tile);
         lv_obj_set_style_image_recolor(im, cur ? BLUE : p.ink, 0); lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
-        char name[24]; snprintf(name, sizeof name, "%s", brands[i].name);
-        char *tv = strstr(name, " TV"); if (tv) *tv = 0;   /* (the tiles: the brand alone; the remote's chip says "Samsung TV") */
-        lv_obj_t *n = lv_label_create(b); lv_label_set_text(n, name); lv_obj_set_style_text_font(n, &inter_24, 0); lv_obj_set_style_text_color(n, p.ink, 0);
+        lv_obj_t *n = lv_label_create(b); lv_label_set_text(n, all[i].name); lv_obj_set_style_text_font(n, &inter_24, 0); lv_obj_set_style_text_color(n, p.ink, 0);
         if (cur) {                                       /* the check, in the top right corner */
             lv_obj_t *c = lv_obj_create(b); lv_obj_remove_style_all(c);
             lv_obj_add_flag(c, LV_OBJ_FLAG_IGNORE_LAYOUT); lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
@@ -276,7 +507,8 @@ static void remotes_screen(lv_obj_t *scr) {
             lv_obj_set_style_image_recolor(ck, lv_color_white(), 0); lv_obj_set_style_image_recolor_opa(ck, LV_OPA_COVER, 0);
         }
         lv_obj_add_event_cb(b, on_tile_down, LV_EVENT_PRESSED, NULL);
-        lv_obj_add_event_cb(b, on_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(b, on_pick, LV_EVENT_CLICKED, (void *)(intptr_t)all[i].id);
     }
+    if (count > 9) { lv_obj_update_layout(scr); lv_obj_scroll_to_y(a, 0, LV_ANIM_OFF); }   /* (from the top) */
 }
-int remote_owns(ui_screen_fn f) { return f == remote_screen || f == remotes_screen; }
+int remote_owns(ui_screen_fn f) { return f == remote_screen || f == remotes_screen || f == learn_screen; }

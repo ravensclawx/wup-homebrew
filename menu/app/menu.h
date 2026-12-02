@@ -34,6 +34,9 @@ const char *menu_start(const char *wup_path);     /* start an app when the menu'
 /* ui.c, for remote.c: the screen stack, a touch screen's title bar */
 typedef void (*ui_screen_fn)(lv_obj_t *scr);
 void ui_push(ui_screen_fn f), ui_pop(void), ui_home(void), ui_defer(void (*f)(void));
+ui_screen_fn ui_top(void);                 /* the screen showing */
+void ui_ask_text(const char *title, const char *hint, int min, int max, void (*done)(void));   /* the keyboard, pushed; done: from the loop */
+const char *ui_text(void);                 /* what was typed */
 lv_obj_t *ui_bar(lv_obj_t *scr, const char *title, lv_obj_t **left, lv_obj_t **after, lv_obj_t **right);
 /* remote.c: the TV remote (the TV button, from home) */
 void remote_screen(lv_obj_t *scr);

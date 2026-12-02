@@ -19,3 +19,5 @@ extern const lv_image_dsc_t ri_check_small;
 extern const lv_image_dsc_t ri_small_down;
 extern const lv_image_dsc_t ri_close;
 extern const lv_image_dsc_t ri_back_title;
+extern const lv_image_dsc_t ri_remote;
+extern const lv_image_dsc_t ri_remote_tile;

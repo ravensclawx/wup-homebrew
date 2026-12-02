@@ -7,7 +7,7 @@ import math, os
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), 'menu', 'remote_icons.c')
+OUT = os.path.join(os.path.dirname(HERE), 'app', 'remote_icons.c')
 S = 4
 
 
@@ -77,10 +77,17 @@ def check(n):
     p = Pen(n); c = n / 2; k = n * 0.4
     p.line([(c - k, c), (c - k * 0.25, c + k * 0.7), (c + k, c - k * 0.65)], 2.6); return p.mask()
 
+def remote(n):
+    p = Pen(n); c = n / 2; k = n * 0.46
+    p.rr(c - k * 0.5, c - k, k, k * 2, k * 0.34, n * 0.066 + 0.5)
+    p.dot(c, c - k * 0.48, k * 0.2)
+    for y in (0.1, 0.5): p.dot(c - k * 0.18, c + k * y, k * 0.09); p.dot(c + k * 0.18, c + k * y, k * 0.09)
+    return p.mask()
+
 ICONS = [('power', power(32)), ('plus', plus(24)), ('minus', minus(24)), ('chev_up', chev(24, 'up')), ('chev_down', chev(24, 'down')),
          ('chev_left', chev(24, 'left')), ('chev_right', chev(24, 'right')), ('mute', mute(22)), ('input', input_(22)), ('menu', menu(22)),
          ('home', home(18)), ('back', back(18)), ('tv', tv(16)), ('tv_tile', tv(34)), ('check_small', check(14)), ('small_down', chev(12, 'down', 2.0)),
-         ('close', close(20)), ('back_title', chev(18, 'left', 2.6))]
+         ('close', close(20)), ('back_title', chev(18, 'left', 2.6)), ('remote', remote(18)), ('remote_tile', remote(36))]
 
 out = ['/* The TV remote\'s icons: 8-bit alpha masks, coloured by LVGL (image recolor). tools/mkremoteicons.py made it. */',
        '#include "remote_icons.h"', '']

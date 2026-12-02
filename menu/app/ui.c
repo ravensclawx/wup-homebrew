@@ -234,6 +234,7 @@ void ui_push(ui_screen_fn f) { push(f); }
 void ui_pop(void) { pop(); }
 void ui_home(void) { if (depth) { sound_click(); depth = 0; show(); } }
 void ui_defer(void (*f)(void)) { defer(f); }
+ui_screen_fn ui_top(void) { return stack[depth]; }
 /* a page's list holding one thing in the middle (a wait, an empty home): in the middle of the screen, not of the list.
    The title bar is taller than the hint bar, so the list's middle is (TITLE_H - HINTS_H) / 2 below the screen's */
 static void centred(lv_obj_t *list) {
@@ -371,6 +372,8 @@ static void ask_text(const char *title, const char *hint, int min, int max, int 
     kb_hint = hint; kb_min = min; kb_max = max; kb_or_empty = or_empty;
     if (stack[depth] == kb_screen) show(); else push(kb_screen);     /* (a second question: the keyboard again, empty) */
 }
+void ui_ask_text(const char *title, const char *hint, int min, int max, void (*done)(void)) { ask_text(title, hint, min, max, 0, done); }
+const char *ui_text(void) { return kb_text; }
 static void ask_password(const char *title, void (*done)(void)) { ask_text(title, "Password", 8, 63, 0, done); }
 
 /* the network's row: the network joined, or Not Connected */

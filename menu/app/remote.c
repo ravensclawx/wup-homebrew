@@ -298,7 +298,7 @@ void remote_screen(lv_obj_t *scr) {
     lv_obj_set_style_bg_color(chip, p.key2, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0); lv_obj_set_style_bg_opa(chip, LV_OPA_70, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(chip, 8, 0);
-    lv_obj_t *ti = lv_image_create(chip); lv_image_set_src(ti, current >= NBRANDS ? &ri_remote : &ri_tv);
+    lv_obj_t *ti = lv_image_create(chip); lv_image_set_src(ti, &ri_tv);
     lv_obj_set_style_image_recolor(ti, p.sub, 0); lv_obj_set_style_image_recolor_opa(ti, LV_OPA_COVER, 0);
     lv_obj_t *tl = lv_label_create(chip); lv_label_set_text(tl, current_name()); lv_obj_set_style_text_font(tl, &inter_16, 0);
     lv_obj_set_style_text_color(tl, p.ink, 0);
@@ -458,7 +458,7 @@ static void remotes_screen(lv_obj_t *scr) {
         lv_obj_set_style_border_width(b, cur ? 3 : 1, 0); lv_obj_set_style_border_color(b, cur ? BLUE : p.edge, 0);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN); lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(b, 8, 0);
-        lv_obj_t *im = lv_image_create(b); lv_image_set_src(im, all[i].id >= NBRANDS ? &ri_remote_tile : &ri_tv_tile);
+        lv_obj_t *im = lv_image_create(b); lv_image_set_src(im, &ri_tv_tile);
         lv_obj_set_style_image_recolor(im, cur ? BLUE : p.ink, 0); lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
         lv_obj_t *n = lv_label_create(b); lv_label_set_text(n, all[i].name); lv_obj_set_style_text_font(n, &inter_24, 0); lv_obj_set_style_text_color(n, p.ink, 0);
         if (cur) {                                       /* the check, in the top right corner */

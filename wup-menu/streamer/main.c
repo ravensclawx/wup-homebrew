@@ -7,7 +7,7 @@
  *                                                            Streamer screen, which starts this at the first hello: ui.c)
  *   PC  -> pad   'H' 3 flags light led 0 0 0, name[24]        hello / keepalive (every 250 ms), 32 bytes
  *                flags: 1 = the microphone, 2 = the camera, 4 = NFC, 8 = the sensor bar; light: the backlight 1..6 (0 =
- *                leave it), bit 6 = off, bit 7 = keep it; led: the HOME button's light 0..100; name: the program's, to show
+ *                leave it), bit 6 = off, bit 7 = keep it; led: the HOME button's light 0..100; name: the program's
  *                Any program is taken, the first to say hello; until it ends ('Q', or 1.5 s of nothing) the others wait.
  *                (Version 2 had a tag here that paired one app with one program. Older versions are not answered.)
  *   PC  -> pad   'X' id kind(1 = send, 2 = learn) 0, u32 carrier in Hz (learn: how long to wait, in ms), u16 count, u16 0,
@@ -30,7 +30,7 @@
  *                since the screen's last refresh, u8 backlight (1..6, 0 = off), 0 0 0, the 128-byte input report
  * Video is each frame's raw CABAC slice data, put together here from its packets and handed whole to the hardware
  * decoder (libwup's wup_video_*: the kernel's driver). While video plays the screen's memory is the decoder's: the
- * waiting screen is drawn again from scratch when a stream ends. */
+ * screen is black again when a stream ends. */
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -346,12 +346,9 @@ static void light(u32 v) {                                /* (from every hello) 
 
 /* ---- the screen while no computer streams */
 static int net_ok;
-static char prog[25];                                     /* the program connected: its name */
-static void draw_waiting(void) {                          /* (a moment: until the first picture, or the menu again) */
+static void black(void) {                                 /* nothing to see but pictures: black until the first, and after the last */
     wup_screen();
     gfx_fill(0, 0, GFX_W, GFX_H, RGB(0, 0, 0));
-    gfx_text_c(&font_big, GFX_W / 2, 230, !net_ok ? "No Wi-Fi" : peer_on ? "Connected" : "Connecting", RGB(255, 255, 255));
-    if (peer_on) gfx_text_c(&font_body, GFX_W / 2, 278, prog, RGB(190, 190, 190));
     gfx_present_all();
 }
 static u32 over, idle_ms;                                 /* a stream ran and is over; when nothing was connected last */
@@ -365,7 +362,7 @@ static void end_session(void) {
     if (light_now) { light_now = 0; wup_backlight(wup_backlight_level()); }
     peer_on = von = sync = shown = 0; need_idr = 1;
     idle_ms = clock_ms();
-    if (!was) draw_waiting();                              /* (the program gave up before its first picture: it may try again) */
+    black();                                               /* (the screen was the decoder's) */
     wup_log("wupstream: stream ended\n");
 }
 static void packet(const u8 *d, u32 len, const struct sockaddr_in *from, u32 now) {
@@ -375,9 +372,7 @@ static void packet(const u8 *d, u32 len, const struct sockaddr_in *from, u32 now
     if (n < 4 || (int)(now - quiet_until) < 0) return;
     if (h[0] == 'H' && (len < 32 || h[1] != 3)) return;      /* (another version) */
     if (!peer_on && h[0] == 'H') {
-        memcpy(prog, d + 8, 24); prog[24] = 0;
-        for (char *c = prog; *c; c++) if (*c < 32 || *c > 126) *c = '?';
-        peer_sa = *from; peer_on = 1; ir_have = 0; draw_waiting(); need_idr = 1; frames = keys = lost = resent = stalls = full = gap_max = 0; stat_ms = t_start = now;
+        peer_sa = *from; peer_on = 1; ir_have = 0; need_idr = 1; frames = keys = lost = resent = stalls = full = gap_max = 0; stat_ms = t_start = now;
         wup_log("wupstream: stream started\n");
     }
     if (!peer_on || from->sin_addr.s_addr != peer_sa.sin_addr.s_addr || from->sin_port != peer_sa.sin_port) return;
@@ -450,7 +445,7 @@ int main(void) {
         if (sock < 0 || bind(sock, (struct sockaddr *)&me, sizeof me)) net_ok = 0;
     }
     wup_audio_open();
-    draw_waiting();
+    black();
     idle_ms = clock_ms();
     unsigned held = wup_buttons();
     static u8 buf[1536] __attribute__((aligned(4)));
@@ -468,7 +463,7 @@ int main(void) {
         }
         unsigned b = wup_buttons(), pressed = b & ~held; held = b;
         if (pressed & WUP_HOME) break;                       /* (Home: the Homebrew Menu, always) */
-        if (!peer_on && (over || !net_ok || (pressed & WUP_B) || now - idle_ms > 10000)) { WUP_HANDOFF->flags |= WUP_HO_STREAMER; break; }
+        if (!peer_on && (over || !net_ok || (pressed & WUP_B) || now - idle_ms > 4000)) { WUP_HANDOFF->flags |= WUP_HO_STREAMER; break; }
                                                              /* (the computer is done, or never came: the menu's Streamer
                                                                 screen; while a stream runs, the buttons are the computer's) */
     }

@@ -49,7 +49,7 @@ static int ready(void) {
     return 0;
 }
 static int result(const char *url, int r, int stopped) {
-    if (r != 200) printf("[catalog] %s: %d (tls %d)\n", url, r, wup_https_tls_error());   /* (the log, for whoever looks) */
+    if (r != 200) { char l[220]; snprintf(l, sizeof l, "[catalog] %s: %d (tls %d)\n", url, r, wup_https_tls_error()); wup_log(l); }   /* (the log: wup_log, as printf from a job's thread stays in its buffer) */
     return r == 200 ? 0 : r == WUP_HTTPS_ESTOPPED ? stopped : from_https(r);
 }
 static int get(const char *url, buf_t *b) {
@@ -74,7 +74,8 @@ int catalog_get_url(const char *url, const char *headers, char **out, uint32_t *
 typedef struct { void (*progress)(int); uint32_t got; int bad; } dl_t;
 static int dl_file(void *arg, const uint8_t *d, size_t n, long long total) {
     dl_t *f = arg;
-    if (fs_stream_write(d, (uint32_t)n)) { f->bad = CATALOG_EWRITE; return 1; }
+    int w = fs_stream_write(d, (uint32_t)n);
+    if (w) { { char l[80]; snprintf(l, sizeof l, "[catalog] writing the download failed at %u: %d\n", (unsigned)f->got, w); wup_log(l); } f->bad = CATALOG_EWRITE; return 1; }
     f->got += (uint32_t)n;
     if (f->progress && total > 0) f->progress((int)(f->got * 100LL / total));
     return 0;
@@ -84,11 +85,14 @@ int catalog_download(const char *url, uint32_t size_kb, void (*progress)(int)) {
     int r = ready();
     if (r) return r;
     lfs_mkdir(&fs_lfs, "/.get");
-    if (fs_stream_open(ZIP_FILE)) return CATALOG_EWRITE;
+    int o_ = fs_stream_open(ZIP_FILE);
+    if (o_) { { char l[64]; snprintf(l, sizeof l, "[catalog] the download's file: %d\n", o_); wup_log(l); } return CATALOG_EWRITE; }
     dl_t f = { .progress = progress };
     wup_https_opts o = opts();
     r = wup_https_get(url, &o, dl_file, &f);
-    if (fs_stream_close() && !f.bad) f.bad = CATALOG_EWRITE;
+    int c_ = fs_stream_close();
+    if (c_) { char l[80]; snprintf(l, sizeof l, "[catalog] closing the download: %d (%u bytes)\n", c_, (unsigned)f.got); wup_log(l); }
+    if (c_ && !f.bad) f.bad = CATALOG_EWRITE;
     r = f.bad ? f.bad : result(url, r, CATALOG_EWRITE);
     if (r) fs_remove(ZIP_FILE);
     return r;

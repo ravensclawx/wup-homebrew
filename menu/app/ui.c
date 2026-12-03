@@ -69,7 +69,7 @@ static void on_group_focus(lv_group_t *g) {
 }
 static void defer(void (*f)(void)) { deferred = f; }
 /* Slow work (the network, the flash, a key derived from a password) on a thread of its own, below the screen's in
-   priority: the screen goes on drawing while it runs, and a spinner keeps turning (it stalled whenever the work ran
+   priority (now above: see job_start): the screen goes on drawing while it runs, and a spinner keeps turning (it stalled whenever the work ran
    here, between the few times it let the screen draw). While a job runs the screen is drawn about 30 times a second
    and sleeps in between (main.c), so the work has most of the time: a secure connection's setup is quick enough that
    the server waits for it (2.3.3 drew as often as it could, and Software Update's server gave up). The work touches
@@ -84,7 +84,10 @@ static void job_entry(void *a) { (void)a; job_work(); job_state = 2; }
 static void job_start(void (*work)(void), void (*after)(void), int quiet) {
     if (job_state) { next_work = work; next_after = after; next_quiet = quiet; return; }   /* (after the one running) */
     job_work = work; job_after = after; job_quiet = quiet; job_pct = -1; job_state = 1;
-    int h = wup_thread_start(job_entry, 0, 128 * 1024, -1);   /* (128 KB: a secure connection needs much of it) */
+    /* (128 KB: a secure connection needs much of it. Above the screen's thread: it sleeps while it waits (the network,
+       the flash), and the screen draws then; below it, a frame being drawn kept it from the flash past the driver's
+       100 ms for a write, which counts as time-out: "the files couldn't be written") */
+    int h = wup_thread_start(job_entry, 0, 128 * 1024, 1);
     if (h < 0) { work(); job_state = 2; } else wup_thread_detach(h);
 }
 static void bg(void (*work)(void), void (*after)(void)) { job_start(work, after, 0); }

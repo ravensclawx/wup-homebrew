@@ -317,7 +317,7 @@ int fs_stream_open(const char *path) {
 int fs_stream_write(const void *src, u32 len) {
     if (!sf_open) return -1;
     lfs_ssize_t n = lfs_file_write(&fs_lfs, &sf, src, len);
-    return n == (lfs_ssize_t)len ? 0 : -1;
+    return n == (lfs_ssize_t)len ? 0 : n < 0 ? (int)n : -1;   /* (littlefs's error, or -1: written short) */
 }
 int fs_stream_close(void) {
     if (!sf_open) return -1;

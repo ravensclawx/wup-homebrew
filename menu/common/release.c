@@ -74,21 +74,27 @@ static int s_data(void *arg, const uint8_t *d, uint32_t n) {
         if (n != 4096) return CATALOG_EDAMAGED;
         return (x->which == 1 ? wup_kernel_slot_begin(d) : wup_menu_slot_begin(d)) ? CATALOG_EDAMAGED : 0;
     }
-    return wup_menu_slot_write(d, n) ? CATALOG_EWRITE : 0;
+    int w = wup_menu_slot_write(d, n);
+    if (w) { char l[64]; snprintf(l, sizeof l, "[update] %s: writing failed (%d)\n", x->which == 1 ? "kernel" : "menu", w); wup_log(l); }
+    return w ? CATALOG_EWRITE : 0;
 }
 static int s_end(void *arg) {
     slot_t *x = arg;
     if (!x->which) return 0;
-    if (wup_menu_slot_end()) return CATALOG_EWRITE;
+    int e = wup_menu_slot_end();
+    { char l[64]; snprintf(l, sizeof l, "[update] %s: %s (%d)\n", x->which == 1 ? "kernel" : "menu", e ? "not written" : "written", e); wup_log(l); }
+    if (e) return CATALOG_EWRITE;
     x->done |= x->which;
     return 0;
 }
 int release_install(const release_t *rel, void (*progress)(int)) {
     int r = catalog_download(rel->url, rel->size_kb, progress);
+    { char l[64]; snprintf(l, sizeof l, "[update] download: %d\n", r); wup_log(l); }
     if (r) return r;
     static const catalog_sink sink = { s_begin, s_data, s_end };
     slot_t x = { 0 };
     r = catalog_unzip(&sink, &x);
+    { char l[64]; snprintf(l, sizeof l, "[update] unzip: %d (done %d)\n", r, x.done); wup_log(l); }
     if (!r && x.done != 3) r = CATALOG_EDAMAGED;      /* (both, or the release is not one of ours) */
     fs_remove(ZIP_FILE);
     return r;

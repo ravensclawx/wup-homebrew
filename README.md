@@ -73,6 +73,8 @@ Apps come to the GamePad through the App Store, from any repositories you add, o
 - [RetroArch](https://github.com/ravensclawx/wup-retroarch): RetroArch 1.19.1 with its menu, and its cores loaded as
   it runs: Gambatte (Game Boy, Game Boy Color) and QuickNES (NES).
 - [Doom](https://github.com/ravensclawx/wup-doom): the shareware episode, with the original OPL music.
+- [Moonlight](https://github.com/ravensclawx/wup-moonlight): play your computer's games on the GamePad, streamed by
+  [Sunshine for the Wii U GamePad](https://github.com/ravensclawx/sunshine-gamepad) (Windows and Linux).
 
 **Stream** (press **-**): programs on your computer use the GamePad as their screen and controller, with nothing to install
 on it. [Cemu](https://github.com/ravensclawx/cemu-gamepad), [melonDS](https://github.com/ravensclawx/melonds-gamepad) and

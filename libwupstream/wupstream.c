@@ -56,6 +56,7 @@ struct wupstream {
     int sensorbar, home_light;                                       /* (in every hello) */
     int ir_id, ir_done, ir_result, ir_n; uint32_t ir_us[WUPSTREAM_IR_MAX];   /* infrared: the request waiting; its answer */
     int nfc, nfc_heard; wupstream_nfc_t nfc_tag;                    /* NFC: asked for; what the pad last said ('T') */
+    int offer_quit, quit_asked;                                      /* the GamePad's menu may end the game (hello bit 4); it asked ('E') */
 };
 
 static void put(wupstream *w, const void *d, int n) { sendto(w->sock, (const char *)d, n, 0, (struct sockaddr *)&w->pad, sizeof w->pad); }
@@ -143,6 +144,7 @@ static void pump(wupstream *w) {                               /* what the pad s
             int c = b[8] | b[9] << 8, r32; memcpy(&r32, b + 4, 4);
             if (c <= WUPSTREAM_IR_MAX && n >= 12 + 4 * c) { memcpy(w->ir_us, b + 12, 4u * (size_t)c); w->ir_n = c; w->ir_result = r32; w->ir_done = 1; }
         }
+        if (b[0] == 'E' && n >= 4 && b[1] == 1) w->quit_asked = 1;     /* the GamePad's menu: Quit Game */
         if (b[0] == 'I' && n == 136) {
             memcpy(w->report, b + 8, 128); w->have = 1; w->last_in = now(); w->light_pad = b[4];
             refresh_seen(w, w->last_in - (b[2] | b[3] << 8) / 997300.0);   /* (ticks since its refresh: ~997.3 kHz) */
@@ -155,7 +157,7 @@ static void pump(wupstream *w) {                               /* what the pad s
     double t = now();
     if (w->cam && !w->cam_ok && w->cam_cur >= 0 && t - w->cam_asked > 0.3) { put(w, "K\0\0", 4); w->cam_asked = t; w->cam_restarts++; }
     if (t - w->last_hello > 0.25) {
-        char h[32] = { 'H', 3, (char)(w->mic | w->cam << 1 | w->nfc << 2 | w->sensorbar << 3), (char)w->light, (char)w->home_light };
+        char h[32] = { 'H', 3, (char)(w->mic | w->cam << 1 | w->nfc << 2 | w->sensorbar << 3 | w->offer_quit << 4), (char)w->light, (char)w->home_light };
         memcpy(h + 8, w->name, 24); put(w, h, 32); w->last_hello = t;
     }
     if (w->have && t - w->last_in > 2 && !w->gone) { w->gone = 1; if (w->started) pthread_cond_broadcast(&w->cv); }     /* the pad stopped answering (or left the stream) */
@@ -246,6 +248,11 @@ wupstream *wupstream_open(const char *ip, int timeout_ms, const char *name) {
     return w;
 }
 
+void wupstream_offer_quit(wupstream *w, int on) { pthread_mutex_lock(&w->mu); w->offer_quit = !!on; pthread_mutex_unlock(&w->mu); }
+int wupstream_quit_asked(wupstream *w) {
+    pthread_mutex_lock(&w->mu); pump(w); int q = w->quit_asked; w->quit_asked = 0; pthread_mutex_unlock(&w->mu);
+    return q;
+}
 int wupstream_input(wupstream *w, wupstream_input_t *in) {
     pthread_mutex_lock(&w->mu); pump(w); pthread_mutex_unlock(&w->mu);
     const uint8_t *r = w->report;

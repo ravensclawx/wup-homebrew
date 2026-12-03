@@ -111,6 +111,7 @@ lv_obj_t *kit_page(lv_obj_t *scr, const char *title, const char *hints) {
 }
 lv_obj_t *kit_row(lv_obj_t *list, const void *icon, const char *text, const char *value, lv_event_cb_t cb, void *arg) {
     lv_obj_t *b = lv_list_add_button(list, icon, text);
+    wup_lvgl_row(b);
     lv_obj_set_style_pad_ver(b, 16, 0);
     if (icon && lv_image_src_get_type(icon) == LV_IMAGE_SRC_SYMBOL) {   /* symbols differ in width: one column, texts in line */
         lv_obj_t *im = lv_obj_get_child(b, 0);
@@ -270,13 +271,15 @@ void kit_ask_text(const char *title, const char *hint, const char *text, int max
 /* ---- screens: a stack, built again when they change */
 static void (*on_a)(void);
 void kit_on_a(void (*f)(void)) { on_a = f; }
+static int going;                                  /* how the next screen comes in: 1 on, -1 back, 0 at once (rebuilt) */
 static void build(void) {
     lv_obj_t *scr = lv_obj_create(NULL);
     on_a = 0;
     status = battery = clk = 0;
     lv_group_remove_all_objs(lv_group_get_default());
     quiet = 1; stack[depth](scr); quiet = 0;
-    lv_screen_load(scr);
+    wup_lvgl_load(scr, lv_obj_get_child(scr, 1), going);   /* (the old one deleted by it) */
+    going = 0;
     uint32_t n = lv_group_get_obj_count(lv_group_get_default());
     if (n) {                                         /* shown selected, as after a button press (as the menu does) */
         int f = focus_at[depth] < (int)n ? focus_at[depth] : 0;
@@ -289,9 +292,9 @@ static int focused_index(void) {
     for (uint32_t i = 0; i < lv_group_get_obj_count(g); i++) if (lv_group_get_obj_by_index(g, i) == f) return (int)i;
     return 0;
 }
-void kit_show(void) { lv_obj_t *prev = lv_screen_active(); build(); if (prev && prev != lv_screen_active()) lv_obj_delete(prev); }
-void kit_push(kit_screen f) { if (depth < 7) { kit_click(); focus_at[depth] = focused_index(); stack[++depth] = f; focus_at[depth] = 0; kit_show(); } }
-void kit_pop(void) { if (depth > 0) { kit_click(); depth--; kit_show(); } }
+void kit_show(void) { build(); }
+void kit_push(kit_screen f) { if (depth < 7) { kit_click(); focus_at[depth] = focused_index(); stack[++depth] = f; focus_at[depth] = 0; going = 1; kit_show(); } }
+void kit_pop(void) { if (depth > 0) { kit_click(); depth--; going = -1; kit_show(); } }
 void kit_defer(void (*f)(void)) { deferred = f; }
 void kit_hold(int on) { held_b = on; }
 kit_screen kit_current(void) { return stack[depth]; }

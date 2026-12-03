@@ -6,7 +6,8 @@
  *   pad -> broadcast:50001  'B' 3 0 0                        every second while no computer is connected (also the menu's
  *                                                            Streamer screen, which starts this at the first hello: ui.c)
  *   PC  -> pad   'H' 3 flags light led 0 0 0, name[24]        hello / keepalive (every 250 ms), 32 bytes
- *                flags: 1 = the microphone, 2 = the camera, 4 = NFC, 8 = the sensor bar; light: the backlight 1..6 (0 =
+ *                flags: 1 = the microphone, 2 = the camera, 4 = NFC, 8 = the sensor bar, 16 = the program can end what
+ *                runs (the GamePad's menu offers Quit Game); light: the backlight 1..6 (0 =
  *                leave it), bit 6 = off, bit 7 = keep it; led: the HOME button's light 0..100; name: the program's
  *                Any program is taken, the first to say hello; until it ends ('Q', or 1.5 s of nothing) the others wait.
  *                (Version 2 had a tag here that paired one app with one program. Older versions are not answered.)
@@ -26,8 +27,11 @@
  *                u16 data length, 0 0, uid[10], 0 0, then the data (a Type 2 tag's pages; <= 924 bytes): the NFC reader.
  *                change counts the tags put down and taken away; sent at every change and twice a second
  *   pad -> PC    'N' count 0 0, then count x {u32 frame, u16 packet (0xffff: all of it), u16 0}: send these again
+ *   pad -> PC    'E' 1 0 0                                       the GamePad's menu: Quit Game (said again until 'Q')
  *   pad -> PC    'I' flags(1 = send a keyframe; bits 1-3: frames waiting for the decoder), u16 clock ticks (~1 us)
  *                since the screen's last refresh, u8 backlight (1..6, 0 = off), 0 0 0, the 128-byte input report
+ * Started with an app's path as its argument (an app that carries the Streamer, such as Moonlight), it starts that
+ * app again when it ends, instead of the menu.
  * Video is each frame's raw CABAC slice data, put together here from its packets and handed whole to the hardware
  * decoder (libwup's wup_video_*: the kernel's driver). While video plays the screen's memory is the decoder's: the
  * screen is black again when a stream ends. */
@@ -63,6 +67,10 @@ static int send_peer_ok(const void *d, u32 n) {           /* 0, or < 0: not take
    the decoder has taken 3 frames (no stale picture shown), then lights up. */
 static u32 von, need_idr = 1, frames, shown, lit_at, lit_ms;
 static u32 level, leave_ms;                               /* the screen's brightness now, 0..256; when HOME was pressed */
+static int menu_on;                                       /* HOME's menu is up (the picture faded out; menu_* below) */
+static char peer_name[25];                                /* the program's name, from its hello (the menu shows it) */
+static int can_quit;                                      /* it can end the game (hello bit 4): the menu offers Quit Game */
+static void hello_name(const u8 *d) { for (int i = 0; i < 24; i++) peer_name[i] = (char)d[8 + i]; peer_name[24] = 0; }
 static u32 keys, lost, stalls, gap_max, poll_ms, full, t_start;   /* (counters, logged every 5 s) */
 static int frame_done(const u8 *data, u32 len, int idr, u32 now) {   /* 0, or < 0: dropped */
     if (!idr && (need_idr || wup_video_need_key())) { need_idr = 1; return -1; }
@@ -367,7 +375,7 @@ static void end_session(void) {
     motor(0, 0); mic(0); nfc(0); bar(0); led(0);
     if (light_off) light_off = 0;
     if (light_now) { light_now = 0; wup_backlight(wup_backlight_level()); }
-    peer_on = von = sync = shown = 0; need_idr = 1;
+    peer_on = von = sync = shown = menu_on = 0; need_idr = 1;
     idle_ms = clock_ms();
     black();                                               /* (the screen was the decoder's) */
     wup_log("wupstream: stream ended\n");
@@ -384,8 +392,10 @@ static void packet(const u8 *d, u32 len, const struct sockaddr_in *from, u32 now
     }
     if (!peer_on || from->sin_addr.s_addr != peer_sa.sin_addr.s_addr || from->sin_port != peer_sa.sin_port) return;
     last_ms = now;
+    if (h[0] == 'H') { hello_name(d); can_quit = h[2] >> 4 & 1; }
     if (h[0] == 'H') { mic(h[2] & 1); cam(h[2] >> 1 & 1); nfc(h[2] >> 2 & 1); bar(h[2] >> 3 & 1); light(h[3]); led(h[4]); }   /* (hello: byte 2 bit 0 = the
                                                            microphone, bit 1 = the camera, bit 2 = NFC; byte 3 = the backlight) */
+    if (menu_on && (h[0] == 'V' || h[0] == 'A')) return;   /* (the menu is up: no picture, no sound) */
     if (h[0] == 'V' && n == 16) video(d + 16, len, h, now);
     else if (h[0] == 'A' && len > 8) audio(d + 8, len);
     else if (h[0] == 'R') motor(h[1] & 1, now);
@@ -435,8 +445,71 @@ static void tick(u32 now) {                               /* every 1-2 ms */
         u32 since = wup_us_since_vblank();                   /* since the screen's last refresh (the computer times frames to it) */
         m[2] = (u8)since; m[3] = (u8)(since >> 8); m[4] = (u8)(light_off ? 0 : level_now());
         for (int i = 0; i < 128; i++) m[8 + i] = report[i];
+        if (menu_on) {                                       /* (the menu has the buttons: the computer is told they are let go) */
+            m[8 + 2] = m[8 + 3] = 0; m[8 + 0x50] &= 0x1f;
+            for (int i = 0; i < 4; i++) { m[8 + 6 + 2 * i] = 0x00; m[8 + 7 + 2 * i] = 0x08; }   /* (the sticks at rest) */
+            for (int i = 36; i < 76; i++) m[8 + i] = 0;      /* (no touch) */
+        }
         send_peer(m, sizeof m); in_seq = seq; in_ms = now;
     }
+}
+
+/* ---- HOME during a stream: the picture fades out and a menu shows over black, the game going on on the computer:
+   Resume (the picture fades back in, from a keyframe), Quit Game (when the program offers it: it ends the game, then the
+   stream), Disconnect (the stream ends; the game goes on). While it shows the computer gets no picture or sound and
+   reads the controls as let go. Touch, the D-pad and A; B and HOME: Resume. */
+static int menu_sel, quitting;
+static u32 quit_ms;
+enum { M_RESUME, M_QUIT, M_LEAVE };
+#define MB_W 380
+#define MB_H 60
+#define MB_GAP 16
+static int menu_items(int *it) { int n = 0; it[n++] = M_RESUME; if (can_quit) it[n++] = M_QUIT; it[n++] = M_LEAVE; return n; }
+static int item_y(int i, int n) { return (GFX_H - (n * MB_H + (n - 1) * MB_GAP)) / 2 + 34 + i * (MB_H + MB_GAP); }
+static void menu_draw(void) {
+    int it[3], n = menu_items(it);
+    gfx_fill(0, 0, GFX_W, GFX_H, RGB(0, 0, 0));
+    gfx_text_c(&font_title, GFX_W / 2, item_y(0, n) - 34, peer_name[0] ? peer_name : "Stream", RGB(255, 255, 255));
+    for (int i = 0; i < n; i++) {
+        int y = item_y(i, n), x = (GFX_W - MB_W) / 2, sel = i == menu_sel, quit = it[i] == M_QUIT;
+        gfx_rrect(x, y, MB_W, MB_H, MB_H / 2, sel ? (quit ? RGB(0xe5, 0x48, 0x4d) : RGB(0x21, 0x96, 0xf3)) : RGB(0x3a, 0x3f, 0x46), 256);
+        const char *t = it[i] == M_RESUME ? "Resume" : quit ? (quitting ? "Quitting..." : "Quit Game") : "Disconnect";
+        gfx_text_c(&font_label, GFX_W / 2, y + (MB_H + font_label.ascent) / 2 - 3, t, !sel && quit ? RGB(0xe5, 0x48, 0x4d) : RGB(255, 255, 255));
+    }
+    gfx_present_all();
+}
+static void menu_open(void) {
+    if (level) gfx_fade((int)level, 0);
+    gfx_brightness(0); level = 0;
+    if (shown) wup_video_close();
+    von = sync = shown = 0; need_idr = 1;
+    menu_on = 1; menu_sel = 0; quitting = 0;
+    menu_draw(); gfx_fade(0, 256);
+}
+static void menu_resume(void) {                           /* the picture again: dark, then the decoder from a keyframe */
+    gfx_fade(256, 0); gfx_brightness(0); black();
+    menu_on = 0; need_idr = 1;
+}
+static int menu_step(unsigned pressed, u32 now) {         /* 1: leave the stream (Disconnect) */
+    int it[3], n = menu_items(it);
+    if (quitting) {                                       /* (asked: said again until the computer ends the stream) */
+        if (now - quit_ms > 250) { u8 m[4] = { 'E', 1 }; send_peer(m, 4); quit_ms = now; }
+        return 0;
+    }
+    int pick = -1;
+    static int touching;
+    int x, y, t = wup_touch(&x, &y);
+    if (t && !touching)
+        for (int i = 0; i < n; i++) if (x >= (GFX_W - MB_W) / 2 && x < (GFX_W + MB_W) / 2 && y >= item_y(i, n) && y < item_y(i, n) + MB_H) { menu_sel = i; pick = i; }
+    touching = t;
+    if ((pressed & WUP_UP) && menu_sel > 0) { menu_sel--; menu_draw(); }
+    if ((pressed & WUP_DOWN) && menu_sel < n - 1) { menu_sel++; menu_draw(); }
+    if (pressed & WUP_A) pick = menu_sel;
+    if (pressed & (WUP_B | WUP_HOME)) pick = 0;
+    if (pick < 0) return 0;
+    if (it[pick] == M_RESUME) { menu_resume(); return 0; }
+    if (it[pick] == M_QUIT) { quitting = 1; quit_ms = now - 1000; menu_draw(); return 0; }
+    return 1;
 }
 
 int main(void) {
@@ -470,8 +543,15 @@ int main(void) {
             tick(clock_ms());
         }
         unsigned b = wup_buttons(), pressed = b & ~held; held = b;
-        if ((pressed & WUP_HOME) && !leave_ms) { if (!peer_on || !level) break; leave_ms = now ? now : 1; }   /* (HOME: the
-                                                                Homebrew Menu, always, once the picture has faded) */
+        if (menu_on) {                                       /* (HOME's menu: Disconnect ends the stream; the game goes on) */
+            if (menu_step(pressed, now)) { end_session(); over = 1; break; }
+            continue;
+        }
+        if ((pressed & WUP_HOME) && !leave_ms) {             /* HOME: the menu over the stream; with no stream: the way out */
+            if (peer_on && shown == 2) { menu_open(); continue; }
+            if (!peer_on || !level) break;
+            leave_ms = now ? now : 1;
+        }
         if (leave_ms && (!level || now - leave_ms > 2 * GFX_FADE_MS)) break;
         if (!leave_ms && !peer_on && (over || !net_ok || (pressed & WUP_B) || now - idle_ms > 4000)) { WUP_HANDOFF->flags |= WUP_HO_STREAMER; break; }
                                                              /* (the computer is done, or never came: the menu's Streamer
@@ -480,5 +560,7 @@ int main(void) {
     if (peer_on) end_session();
     if (ir_thread >= 0) wup_thread_join(ir_thread, 300);      /* (a code still being learned: ends with the app) */
     if (nfc_thread >= 0) { nfc_quit = 1; wup_thread_join(nfc_thread, 3000); }
+    const char *back = wup_arg();                         /* started by an app that carries it (Moonlight): that app again */
+    if (back[0] == '/' && !wup_exec(back, "streamed")) WUP_HANDOFF->flags &= ~WUP_HO_STREAMER;
     return 0;
 }

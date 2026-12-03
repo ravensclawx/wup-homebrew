@@ -8,6 +8,9 @@ extern int apps_count;
 int apps_scan(void);
 int apps_load_icon(int i, void *dst);         /* 1 = WUP_ICON x WUP_ICON RGB565 loaded */
 int apps_remove(int i);
+void apps_sizes(int i, uint32_t *app, uint32_t *data);   /* bytes: its .wup; the rest of its folder (its data) */
+uint32_t apps_tree_bytes(const char *dir);              /* bytes of all files under dir */
+int apps_delete(int i);                                 /* the app and its folder (its data): 0, or < 0 */
 static inline char *strcat_(char *d, const char *s) { char *o = d; while (*d) d++; while ((*d++ = *s++)) continue; return o; }
 static inline char *strncat_(char *d, const char *s, int cap) {   /* append within cap characters */
     int n = 0; while (d[n]) n++;

@@ -45,7 +45,7 @@ static int collect(void *arg, const uint8_t *d, size_t n, long long total) {
 static int ready(void) {
     if (wup_net_init()) return CATALOG_ENOWIFI;
     wup_net_time();                                    /* (the menu may not have heard back before this app started) */
-    for (int t = 0; !wup_time_known() && t < 20000; t += 100) wup_sleep(100);
+    for (int t = 0; !wup_time_known() && t < 20000; t += 100) { if (wup_thread_self() >= 0) wup_thread_sleep(100); else wup_sleep(100); }
     return 0;
 }
 static int result(const char *url, int r, int stopped) {
@@ -436,4 +436,29 @@ int catalog_remove(const catalog_pkg *p) {
     snprintf(path, sizeof path, "/.get/packages/%s/info.json", p->name); fs_remove(path);
     snprintf(path, sizeof path, "/.get/packages/%s", p->name); fs_remove(path);
     return 0;
+}
+
+/* an app deleted in Settings > Storage: the package that installed it is forgotten (its record, so the App Store
+   offers it again); path: the app's .wup ("/apps/x/x.wup") */
+void catalog_forget_app(const char *path) {
+    char dir[96]; const char *slash = strrchr(path, '/');
+    if (!slash || slash - path >= (int)sizeof dir) return;
+    if (slash - path + 1 >= (int)sizeof dir) return;
+    memcpy(dir, path + 1, (size_t)(slash - path)); dir[slash - path] = 0;   /* "apps/x/" (the manifest's form) */
+    lfs_dir_t d; struct lfs_info inf; static char names[16][48]; int n = 0;
+    if (lfs_dir_open(&fs_lfs, &d, "/.get/packages")) return;
+    while (n < 16 && lfs_dir_read(&fs_lfs, &d, &inf) > 0)
+        if (inf.type == LFS_TYPE_DIR && inf.name[0] != '.' && strlen(inf.name) < sizeof names[0]) strcpy(names[n++], inf.name);
+    lfs_dir_close(&fs_lfs, &d);
+    for (int k = 0; k < n; k++) {
+        char f[128], m[2048];
+        snprintf(f, sizeof f, "/.get/packages/%s/manifest.install", names[k]);
+        int len = fs_read(f, 0, m, sizeof m - 1);
+        if (len <= 0) continue;
+        m[len] = 0;
+        if (!strstr(m, dir)) continue;
+        fs_remove(f);
+        snprintf(f, sizeof f, "/.get/packages/%s/info.json", names[k]); fs_remove(f);
+        snprintf(f, sizeof f, "/.get/packages/%s", names[k]); fs_remove(f);
+    }
 }

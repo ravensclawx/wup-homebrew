@@ -86,6 +86,10 @@ void wupstream_backlight(wupstream *w, int level, int keep);       /* the screen
                                                                       while this program runs; keep: also make it wupstream's
                                                                       own level (Nintendo's is never changed) */
 int wupstream_input(wupstream *w, wupstream_input_t *in);          /* the latest controls; 0, or -1: the GamePad is gone */
+/* HOME on the GamePad opens its menu over the stream (Resume, Disconnect; the controls read as let go meanwhile). With
+   this, it offers Quit Game too: wupstream_quit_asked() then says 1, once, and the program ends what runs */
+void wupstream_offer_quit(wupstream *w, int on);
+int wupstream_quit_asked(wupstream *w);
 void wupstream_close(wupstream *w);
 
 #ifdef __cplusplus

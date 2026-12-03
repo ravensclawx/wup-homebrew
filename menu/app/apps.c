@@ -70,3 +70,56 @@ int apps_load_icon(int i, void *dst) {
     return fs_read(a->path, a->icon_off, dst, WUP_ICON * WUP_ICON * 2) == WUP_ICON * WUP_ICON * 2;
 }
 int apps_remove(int i) { return fs_remove(apps_list[i].path); }
+
+/* ---- Storage (Settings > Storage): what an app takes, and deleting it with its data */
+static uint32_t tree_bytes(const char *dir, int depth) {      /* everything under dir */
+    static char path[6][160];
+    if (depth >= 6) return 0;
+    lfs_dir_t d; struct lfs_info inf; uint32_t n = 0;
+    if (lfs_dir_open(&fs_lfs, &d, dir)) return 0;
+    while (lfs_dir_read(&fs_lfs, &d, &inf) > 0) {
+        if (!strcmp(inf.name, ".") || !strcmp(inf.name, "..")) continue;
+        if (inf.type == LFS_TYPE_REG) { n += inf.size; continue; }
+        if (strlen(dir) + strlen(inf.name) + 2 > sizeof path[0]) continue;
+        strcpy(path[depth], dir); strcat_(path[depth], "/"); strcat_(path[depth], inf.name);
+        n += tree_bytes(path[depth], depth + 1);
+    }
+    lfs_dir_close(&fs_lfs, &d);
+    return n;
+}
+static int folder_of(int i, char *dir, int cap) {   /* an app with a folder of its own: /apps/<dir>; 0 = a single file */
+    const char *p = apps_list[i].path, *slash = strrchr(p, '/');
+    if (!slash || slash - p <= 6 || (int)(slash - p) >= cap) return 0;
+    memcpy(dir, p, (size_t)(slash - p)); dir[slash - p] = 0;
+    return 1;
+}
+void apps_sizes(int i, uint32_t *app, uint32_t *data) {
+    struct lfs_info inf; char dir[96];
+    *app = !lfs_stat(&fs_lfs, apps_list[i].path, &inf) ? inf.size : 0;
+    *data = 0;
+    if (folder_of(i, dir, sizeof dir)) { uint32_t all = tree_bytes(dir, 0); *data = all > *app ? all - *app : 0; }
+}
+uint32_t apps_tree_bytes(const char *dir) { return tree_bytes(dir, 0); }
+static int remove_tree(const char *dir, int depth) {
+    static char path[6][160];
+    if (depth >= 6) return -1;
+    for (;;) {                                         /* (one entry at a time: a folder is not walked while it changes) */
+        lfs_dir_t d; struct lfs_info inf; int found = 0;
+        if (lfs_dir_open(&fs_lfs, &d, dir)) return -1;
+        while (lfs_dir_read(&fs_lfs, &d, &inf) > 0) {
+            if (!strcmp(inf.name, ".") || !strcmp(inf.name, "..")) continue;
+            if (strlen(dir) + strlen(inf.name) + 2 > sizeof path[0]) continue;
+            strcpy(path[depth], dir); strcat_(path[depth], "/"); strcat_(path[depth], inf.name); found = 1; break;
+        }
+        lfs_dir_close(&fs_lfs, &d);
+        if (!found) break;
+        if (inf.type == LFS_TYPE_DIR && remove_tree(path[depth], depth + 1)) return -1;
+        else if (inf.type != LFS_TYPE_DIR && lfs_remove(&fs_lfs, path[depth])) return -1;
+    }
+    return lfs_remove(&fs_lfs, dir) ? -1 : 0;
+}
+int apps_delete(int i) {                             /* the app, and its folder with all in it */
+    char dir[96];
+    if (folder_of(i, dir, sizeof dir)) return remove_tree(dir, 0);
+    return fs_remove(apps_list[i].path);
+}

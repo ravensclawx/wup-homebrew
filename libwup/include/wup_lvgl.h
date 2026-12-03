@@ -35,6 +35,12 @@ void wup_icon_free(const void *icon);
 void wup_lvgl_run(int ms);                 /* draw and handle input for about ms milliseconds (the system runs too) */
 lv_indev_t *wup_lvgl_touch(void);
 lv_indev_t *wup_lvgl_keys(void);
+/* a screen in place of the one showing (which is deleted). dir 0: at once (the same screen built again); 1: going on,
+   -1: going back: slide (its content: the part between its bars) fades in and slides in from that side (NULL: the
+   whole screen fades in over the old one); 2: slide fades in where it is */
+void wup_lvgl_load(lv_obj_t *scr, lv_obj_t *slide, int dir);
+/* a list row (lv_list_add_button): selected or pressed, a rounded pill a little wider than the row */
+void wup_lvgl_row(lv_obj_t *b);
 
 /* An alert, where one is needed: something failed that the user must know about, or a step that destroys wants a yes.
    The screen dims a little and a card fades in over it: a title, a quieter line (or NULL), and "OK", or two choices

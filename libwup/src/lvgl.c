@@ -40,10 +40,12 @@ static void flush_double(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     if (lv_display_flush_is_last(d)) { gfx__show((px_t *)px, y0, y1); y0 = GFX_H; y1 = -1; }
     lv_display_flush_ready(d);
 }
+static int touch_on = 1;                               /* (wup_lvgl_touch_enable: off, the screen is not touched) */
+void wup_lvgl_touch_enable(int on) { touch_on = on; }
 static void touch_read(lv_indev_t *i, lv_indev_data_t *d) {
     static int x, y;
     (void)i;
-    d->state = wup_touch(&x, &y) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    d->state = touch_on && wup_touch(&x, &y) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     d->point.x = x; d->point.y = y;
 }
 /* does the focused object want the four directions itself? */

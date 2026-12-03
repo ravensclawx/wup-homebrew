@@ -45,6 +45,8 @@ static void show(void) {                           /* build stack[depth] again a
     lv_group_remove_all_objs(g);
     status = battery = clk = 0;
     bright_row = NULL;
+    { int remote = 0; for (int k = 0; k <= depth; k++) remote |= remote_owns(stack[k]);
+      wup_lvgl_touch_enable(remote); }             /* (the buttons only; the TV remote, and what it opens, is touched) */
     stack[depth](scr);
     status_text();
     lv_obj_t *f = stack[depth] != kb_screen && focus_at[depth] < (int)lv_group_get_obj_count(g) ? lv_group_get_obj_by_index(g, (uint32_t)focus_at[depth]) : 0;

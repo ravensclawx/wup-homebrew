@@ -35,6 +35,7 @@ void wup_icon_free(const void *icon);
 void wup_lvgl_run(int ms);                 /* draw and handle input for about ms milliseconds (the system runs too) */
 lv_indev_t *wup_lvgl_touch(void);
 lv_indev_t *wup_lvgl_keys(void);
+void wup_lvgl_touch_enable(int on);        /* the touch screen for LVGL (on at the start; the kit turns it off: buttons) */
 /* a screen in place of the one showing (which is deleted). dir 0: at once (the same screen built again); 1: going on,
    -1: going back: slide (its content: the part between its bars) fades in and slides in from that side (NULL: the
    whole screen fades in over the old one); 2: slide fades in where it is */

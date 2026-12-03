@@ -308,6 +308,7 @@ void kit_start(kit_screen first) {
 #endif
     make_click(click); wup_alert_sound = kit_note_sound;
     wup_lvgl_init();
+    wup_lvgl_touch_enable(0);                        /* (the buttons only, as the menu) */
     lv_display_t *d = lv_display_get_default();
     lv_display_set_theme(d, lv_theme_default_init(d, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), kit_dark(), &inter_20));
     lv_group_set_focus_cb(lv_group_get_default(), on_focus);

@@ -496,12 +496,7 @@ static int menu_step(unsigned pressed, u32 now) {         /* 1: leave the stream
         if (now - quit_ms > 250) { u8 m[4] = { 'E', 1 }; send_peer(m, 4); quit_ms = now; }
         return 0;
     }
-    int pick = -1;
-    static int touching;
-    int x, y, t = wup_touch(&x, &y);
-    if (t && !touching)
-        for (int i = 0; i < n; i++) if (x >= (GFX_W - MB_W) / 2 && x < (GFX_W + MB_W) / 2 && y >= item_y(i, n) && y < item_y(i, n) + MB_H) { menu_sel = i; pick = i; }
-    touching = t;
+    int pick = -1;                                        /* (the buttons only) */
     if ((pressed & WUP_UP) && menu_sel > 0) { menu_sel--; menu_draw(); }
     if ((pressed & WUP_DOWN) && menu_sel < n - 1) { menu_sel++; menu_draw(); }
     if (pressed & WUP_A) pick = menu_sel;
